@@ -127,14 +127,18 @@ def test_failed_decode_has_no_raw_temporary_file(api, monkeypatch):
     client, service, _, _, _, _ = api
     record = client.post("/api/v1/ai/sessions").json()
     folder = service.root / record["session_id"]
+    sources = []
     def reject(source, **limits):
-        assert isinstance(source, bytes) and not (folder / "upload.bin").exists()
+        assert source.seekable() and source.read() == b"synthetic"
+        assert not source._rolled and not (folder / "upload.bin").exists()
+        sources.append(source)
         raise SegmentationError("INVALID_IMAGE", "synthetic")
     monkeypatch.setattr(ai_image_input, "prepare_upload_image", reject)
     r = client.post("/api/v1/ai/sessions/" + record["session_id"] + "/photo",
                     headers={"x-ai-session-key":record["session_token"]},
                     files={"file":("sample.png", b"synthetic")})
     assert r.status_code == 422 and not (folder/"upload.bin").exists()
+    assert len(sources) == 1 and sources[0].closed
 
 
 def test_input_and_model_version_bind_cache_keys():

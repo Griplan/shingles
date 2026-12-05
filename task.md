@@ -2354,3 +2354,8 @@ P10 结论：当前前三项热点是 MobileSAM 同照片重复图像编码、�
 - [x] DONE — 在独立分支注册侧面预览、会话预热、取消与忙时响应，并迁移原始上传清扫。见[合并清单与接口示例](docs/merge_checklist_lateral_v21_cache.md)。
 - [x] PASSED — Python 382 项基线加 8 项新增，共 390 项通过。真实 CPU 合成图三轮，整图冷／热中位数 592.2／71.3 ms，换框与冷算同框逐像素一致。
 - [ ] FAILED — 全量入口的小程序类型检查、Node 测试编译及分包检查仍受既有 referenceBands TS2345 阻塞。前端在本次保护范围内。
+
+## 上传内存与小程序回归整改（2026-12-05）
+
+- [x] PASSED — `python3 -B tests/run_regression.py` 退出 0，总耗时 43.66 秒。Python 396 项、Node 427 项通过，TypeScript、分包及图谱检查通过。
+- [x] PASSED — 4.695 MiB 合成 PNG 分块上传，`tracemalloc` 峰值中位数由 59.433 MiB 降至 14.625 MiB。超限、空图和坏图纳入回归。见[安全审计追加记录](docs/security_and_stability_audit.md)。

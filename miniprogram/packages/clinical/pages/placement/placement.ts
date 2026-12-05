@@ -53,7 +53,7 @@ const lives=new WeakMap<object,Life>();
 Page({
  data:{draftId:"",context:"",view:"front" as BodyView,zoomRegion:"",regionId:null as string|null,focusBounds:null as NormalizedRect|null,layoutRevision:0,interactionKey:"",
   viewport:null as ViewportTransform|null,preparedReady:false,transform:null as PlacementTransform|null,
-  layer:null as AnnotationLayer|null,referenceBands:[] as HeightReferenceBand[],scalePercent:100,angle:0,confirmed:false,editingSaved:false,calculating:false,dragging:false,valid:false,needsClip:false,error:"",message:"",dialog:false,opening:false,overlayReady:false,
+  layer:null as AnnotationLayer|null,referenceBands:[] as readonly HeightReferenceBand[],scalePercent:100,angle:0,confirmed:false,editingSaved:false,calculating:false,dragging:false,valid:false,needsClip:false,error:"",message:"",dialog:false,opening:false,overlayReady:false,
   initialReady:false,overlayWaiting:false,overlayFault:false,bodyFallbackVisible:false,bodyImagePath:"",bodyImageStyle:"",revision:0},
  onLoad(query:Record<string,string>){
   if(!canPlaceAI()){this.setData({error:"当前版本暂未开放图片轮廓放置，请返回手动标注"});return;}

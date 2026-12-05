@@ -158,7 +158,7 @@ class AISessions:
         with self.lock:
             s=self.get(sid,token)
             if s['photo_id']: raise AIError('PHOTO_EXISTS','请为新照片建立新会话',409)
-            if len(data)>upload_limit(): raise AIError('IMAGE_TOO_LARGE','照片超过当前服务大小限制',413)
+            if isinstance(data, bytes) and len(data)>upload_limit(): raise AIError('IMAGE_TOO_LARGE','照片超过当前服务大小限制',413)
         # Decode and encode outside the shared session lock. Only normalized
         # pixels may enter a temporary file, never the original upload bytes.
         from tempfile import NamedTemporaryFile
@@ -168,8 +168,13 @@ class AISessions:
                                          inference_pixels=(CONTROLLED_INFERENCE_PIXELS if controlled()
                                                            else STANDARD_INFERENCE_PIXELS))
         except SegmentationError as error:
-            raise AIError(error.code, "照片格式、大小或内容不符合要求，请更换照片") from None
-        meta = {**image.metadata, "oriented_rgb_sha256": hashlib.sha256(image.rgb).hexdigest()}
+            status = 413 if error.code == "IMAGE_TOO_LARGE" else 422
+            raise AIError(error.code, "照片格式、大小或内容不符合要求，请更换照片", status) from None
+        finally:
+            if not isinstance(data, bytes):
+                data.close()
+            del data
+        meta = {**image.metadata, "oriented_rgb_sha256": hashlib.sha256(memoryview(image.rgb)).hexdigest()}
         with self.lock:
             self.get(sid, token)
             temp = NamedTemporaryFile(dir=self.root/sid, prefix=".normalized-", delete=False)
