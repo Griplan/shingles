@@ -1,5 +1,9 @@
 # API 约定
 
+## v2.1 侧面与图像特征预热（2026-12-05）
+
+在现有受控访问与参考匹配开关内，`GET /api/v1/atlas/lateral-v2.1` 返回身份、解剖视面、比例、跨面映射与独立引导线。左右腰腹可用同一身份进入预裁剪与 V4 匹配。AI 会话增加 `POST /api/v1/ai/sessions/{sid}/prewarm`，原 segment 可选传 image_key，回包附带 embedding_cache_hit。[客户端示例、错误码与缓存参数](merge_checklist_lateral_v21_cache.md)
+
 ## 当前 V4 契约（2026-10-26）
 
 以下契约取代后文V0 evaluate占位及后续草案；历史保留供追溯。health仍200并保留version:v0，GET atlas仍501。实际请求Schema为`backend/app/schemas/evaluate.py`，前端为`miniprogram/types/evaluate.ts`。

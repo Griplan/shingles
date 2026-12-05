@@ -52,3 +52,10 @@ npm --prefix miniprogram test
 | 静态与图谱 | check_project、check_atlas、sync_atlas --check、sync_matching_body --check、check_preview_atlas 以及 Git diff --check 通过 |
 
 前端编译与运行时问题已在增加测试前复现。零业务改动授权下保留原测试断言和 TypeScript 严格检查。全仓通过状态仍由该发布阻塞决定。
+
+## 4. 定向整改验证（2026-12-05）
+
+- 放置页只读消费 `referenceBands`，页面状态采用只读数组。正式 Node 测试先复现 425 项通过、3 项失败。两份测试夹具补齐 `wx.showToast`、等待异步确认并恢复全局桩，断言超时、完全越界和离线提示。
+- H1 上传请求在 ASGI 层按实际接收字节限流，声明超限时零读取返回原 413 错误。multipart 使用单个内存文件，Pillow 直接解码该文件，完成后立即关闭。测试覆盖 4.695 MiB 合成 PNG、分块超限立即停止、低报请求长度、空文件和坏图。图片仍在方向校正后才生成会话 PNG。
+- `scripts/benchmark_upload_memory.py` 以相同合成图和 64 KiB ASGI 分块对比基线 `b7a4c3e` 与整改工作区，每次包含解析、解码和 PNG 写出。Darwin arm64、Python 3.12.14，预跑一轮后测三轮。Python 堆峰值中位数从 **59.433 MiB（负载的 12.66 倍）** 降至 **14.625 MiB（3.11 倍）**，下降 **75.4%**。该指标为 `tracemalloc` 可见分配峰值，进程 RSS 与线上并发峰值需用独立数据测量。
+- `python3 -B tests/run_regression.py` 退出 **0**，总耗时 **43.66 秒**。Python **396 项通过**（原 390 项加 6 项上传回归），Node **427 项通过**、0 跳过。TypeScript、分包、静态、图谱与 Git diff 检查均通过。

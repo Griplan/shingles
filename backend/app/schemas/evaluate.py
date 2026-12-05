@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Each identifier is an independent template coordinate surface, not a crop of front/back.
-View = Literal['front', 'back', 'sole-left', 'sole-right', 'axilla-left', 'axilla-right', 'perineum-overview']
+View = Literal['front', 'back', 'sole-left', 'sole-right', 'axilla-left', 'axilla-right', 'perineum-overview', 'right_lateral_torso', 'left_lateral_torso']
 Identifier = Annotated[str, Field(strict=True, min_length=1, max_length=160)]
 Digest = Annotated[str, Field(strict=True, pattern=r'^[0-9a-f]{64}$')]
 Coordinate = Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)]
@@ -40,7 +40,7 @@ class MultiPolygonGeometry(StrictModel):
     coordinates: Annotated[list[PolygonRings], Field(min_length=1, max_length=1024)]
 
 class BodyIntersectionRequest(StrictModel):
-    view: Literal['front', 'back']
+    view: Literal['front', 'back', 'right_lateral_torso', 'left_lateral_torso']
     template_id: Identifier
     template_version: Identifier
     geometry_id: Identifier
@@ -114,6 +114,7 @@ class Candidate(StrictModel):
     lesion_coverage_ratio: float
 
 class Coverage(StrictModel):
+    common_canvas_area: float | None = None
     view: View
     lesion_ids: list[str]
     annotation_area: float

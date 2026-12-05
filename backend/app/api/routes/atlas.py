@@ -21,3 +21,13 @@ def get_atlas() -> ErrorResponse:
             message="图谱查询尚未实现；V0 不提供可用于医学映射的图谱。",
         )
     )
+
+
+@router.get("/atlas/lateral-v2.1")
+def lateral_metadata():
+    from app.services.access import feature_enabled
+    from app.services.lateral_atlas import metadata
+    from app.utils.geometry import EvaluationError
+    if not feature_enabled("ENABLE_REFERENCE_MATCHING"):
+        raise EvaluationError("MATCHING_DISABLED", "参考匹配未启用", 403)
+    return metadata()

@@ -2348,3 +2348,14 @@ P10 结论：当前前三项热点是 MobileSAM 同照片重复图像编码、�
 - [x] PASSED — 使用同一固定切分与归档模型完成 7 张验证和 6 张测试图的四档外扩与整图框评估。六张误差图只保存到本地 Git 忽略目录。原最低分样本复跑 Dice 0.252459，主要是框内误报和碎片漏检；50% 外扩测试 Dice 0.464，整图 0.249。
 - [x] DONE — [临床 30 秒流程与 v2.1 侧面接入审计](docs/clinical_workflow_audit_v21.md)记录页面与 API 路径、点击预算、缓存接口建议、两端改动清单与验收测试。隔离 ASGI 合成图暖态分割中位数 530.6 ms，image encoder 393.7 ms。侧面 v2.1 产物 24 项摘要校验及原版相关后端 28 项复验通过。
 - [ ] NOT_RUN — 手机实际耗时、跨面病例报告及 embedding 缓存实现。保护目录无本轮业务代码或线上权重变更。
+
+## v2.1 侧面注册、特征缓存和临时上传加固（2026-12-05）
+
+- [x] DONE — 在独立分支注册侧面预览、会话预热、取消与忙时响应，并迁移原始上传清扫。见[合并清单与接口示例](docs/merge_checklist_lateral_v21_cache.md)。
+- [x] PASSED — Python 382 项基线加 8 项新增，共 390 项通过。真实 CPU 合成图三轮，整图冷／热中位数 592.2／71.3 ms，换框与冷算同框逐像素一致。
+- [ ] FAILED — 全量入口的小程序类型检查、Node 测试编译及分包检查仍受既有 referenceBands TS2345 阻塞。前端在本次保护范围内。
+
+## 上传内存与小程序回归整改（2026-12-05）
+
+- [x] PASSED — `python3 -B tests/run_regression.py` 退出 0，总耗时 43.66 秒。Python 396 项、Node 427 项通过，TypeScript、分包及图谱检查通过。
+- [x] PASSED — 4.695 MiB 合成 PNG 分块上传，`tracemalloc` 峰值中位数由 59.433 MiB 降至 14.625 MiB。超限、空图和坏图纳入回归。见[安全审计追加记录](docs/security_and_stability_audit.md)。

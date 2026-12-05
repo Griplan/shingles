@@ -28,6 +28,16 @@ class AIError(Exception):
     def __init__(self, code, message, status=422):
         self.code, self.message, self.status = code, message, status
 
+class InferenceTicket:
+    def __init__(self, timeout):
+        self.deadline = time.monotonic() + timeout
+        self.cancelled = threading.Event()
+
+    def check(self):
+        if self.cancelled.is_set() or time.monotonic() >= self.deadline:
+            raise AIError("AI_TIMEOUT", "图片处理超时，请稍后重试", 504)
+
+
 def enabled():
     return feature_enabled('ENABLE_AI_SEGMENTATION')
 
@@ -40,9 +50,13 @@ def load_model():
     checkpoint = Path(os.getenv('AI_CHECKPOINT', str(ROOT/'ai/models/MobileSAM-source/weights/mobile_sam.pt')))
     return MobileSAM(checkpoint, device=device, threads=1 if controlled() else 4)
 
+def session_root(root=None):
+    return Path(root or os.getenv('AI_TEMP_ROOT', str(ROOT/'private-data'))) / 'v5-ai-sessions'
+
+
 class AISessions:
     def __init__(self, root=None, model_factory=load_model, clock=time.time, ttl=None):
-        self.root = Path(root or os.getenv('AI_TEMP_ROOT',str(ROOT/'private-data'))) / 'v5-ai-sessions'
+        self.root = session_root(root)
         self.root.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.root.chmod(0o700)
         # One worker owns this dedicated directory. A second process fails closed.
@@ -56,6 +70,11 @@ class AISessions:
         self.active_sessions = set()
         self.sessions = {}
         self.lock = threading.RLock()
+        from ai.inference.embedding_cache import EmbeddingCache
+        from app.services.upload_cleanup import remove_orphan_uploads
+        self.embeddings = EmbeddingCache.configured()
+        remove_orphan_uploads(self.root)
+        self.admission = threading.Lock()
         self.worker = threading.Lock()
         self.model_factory, self.model = model_factory, None
         self.closed = False
@@ -84,6 +103,7 @@ class AISessions:
         temporary.write_bytes(encoded);temporary.chmod(0o600);temporary.replace(path)
 
     def sweep(self):
+        self.embeddings.expire()
         with self.lock:
             for sid in list(self.sessions):
                 if sid not in self.active_sessions and self.sessions[sid]['expires_at'] <= self.clock(): self._delete(sid)
@@ -96,6 +116,7 @@ class AISessions:
     def close(self):
         with self.lock:
             self.closed = True
+            self.embeddings.clear()
             for sid in list(self.sessions):
                 if self.persistent: self._persist(sid,self.sessions[sid])
                 else: self._delete(sid)
@@ -137,34 +158,93 @@ class AISessions:
         with self.lock:
             s=self.get(sid,token)
             if s['photo_id']: raise AIError('PHOTO_EXISTS','请为新照片建立新会话',409)
-            if len(data)>upload_limit(): raise AIError('IMAGE_TOO_LARGE','照片超过当前服务大小限制',413)
-            p=self.root/sid/'upload.bin'
-            try:
-                p.write_bytes(data)
-                image=prepare_upload_image(
-                    p,
-                    max_bytes=upload_limit(),
-                    max_source_pixels=MAX_SOURCE_PIXELS,
-                    inference_pixels=(
-                        CONTROLLED_INFERENCE_PIXELS
-                        if controlled()
-                        else STANDARD_INFERENCE_PIXELS
-                    ),
-                )
-                image_meta={**image.metadata,'oriented_rgb_sha256':hashlib.sha256(image.rgb.tobytes()).hexdigest()}
-                Image.fromarray(image.rgb).save(self.root/sid/'photo.png')
-                s.update(photo_id=secrets.token_hex(16),image=image_meta)
-                self._persist(sid,s)
-            except SegmentationError as e: raise AIError(e.code,'照片格式、大小或内容不符合要求，请更换照片') from None
-            finally: p.unlink(missing_ok=True)
-            return {'session_id':sid,'photo_id':s['photo_id'],'image':s['image'],'expires_at':s['expires_at']}
+            if isinstance(data, bytes) and len(data)>upload_limit(): raise AIError('IMAGE_TOO_LARGE','照片超过当前服务大小限制',413)
+        # Decode and encode outside the shared session lock. Only normalized
+        # pixels may enter a temporary file, never the original upload bytes.
+        from tempfile import NamedTemporaryFile
+        try:
+            image = prepare_upload_image(data, max_bytes=upload_limit(),
+                                         max_source_pixels=MAX_SOURCE_PIXELS,
+                                         inference_pixels=(CONTROLLED_INFERENCE_PIXELS if controlled()
+                                                           else STANDARD_INFERENCE_PIXELS))
+        except SegmentationError as error:
+            status = 413 if error.code == "IMAGE_TOO_LARGE" else 422
+            raise AIError(error.code, "照片格式、大小或内容不符合要求，请更换照片", status) from None
+        finally:
+            if not isinstance(data, bytes):
+                data.close()
+            del data
+        meta = {**image.metadata, "oriented_rgb_sha256": hashlib.sha256(memoryview(image.rgb)).hexdigest()}
+        with self.lock:
+            self.get(sid, token)
+            temp = NamedTemporaryFile(dir=self.root/sid, prefix=".normalized-", delete=False)
+        path = Path(temp.name)
+        try:
+            with temp:
+                Image.fromarray(image.rgb).save(temp, format="PNG")
+            with self.lock:
+                s = self.get(sid, token)
+                if s["photo_id"]:
+                    raise AIError("PHOTO_EXISTS", "请为新照片建立新会话", 409)
+                path.replace(self.root/sid/"photo.png")
+                s.update(photo_id=secrets.token_hex(16), image=meta)
+                self._persist(sid, s)
+                return {"session_id": sid, "photo_id": s["photo_id"], "image": meta, "expires_at": s["expires_at"]}
+        finally:
+            path.unlink(missing_ok=True)
 
-    def segment(self,sid,token,payload):
+    def prewarm(self, sid, token, payload, ticket):
+        from PIL import Image
+        import numpy as np
+        from ai.errors import SegmentationError
+        from ai.inference.embedding_cache import image_key
+        start = time.monotonic()
+        if not self.worker.acquire(blocking=False):
+            raise AIError("AI_BUSY", "分割处理中，请稍后预热", 429)
+        try:
+            with self.lock:
+                session = self.get(sid, token)
+                if session["photo_id"] != payload.photo_id:
+                    raise AIError("PHOTO_MISMATCH", "照片已更换", 409)
+                self.active_sessions.add(sid)
+                photo = Image.open(self.root / sid / "photo.png")
+            with photo:
+                rgb = np.array(photo.convert("RGB"))
+            ticket.check()
+            if self.model is None:
+                self.model = self.model_factory()
+            with self.embeddings.batch() as batch:
+                key = image_key(rgb, self.model.metadata)
+                if self.embeddings.capacity > 0 and self.embeddings.ttl > 0:
+                    try:
+                        with self.model.torch.inference_mode():
+                            batch.prepare(self.model, rgb)
+                            self.model.sync()
+                    finally:
+                        self.model.predictor.reset_image()
+                with self.lock:
+                    ticket.check()
+                    if self.closed:
+                        raise AIError("AI_UNAVAILABLE", "服务已关闭", 503)
+                    self.get(sid, token)
+                    ticket.check()
+                    self.embeddings.store(batch.pending)
+                return {"image_key": key, "cache_hit": any(batch.hits),
+                        "elapsed_ms": (time.monotonic() - start) * 1000}
+        except (ImportError, SegmentationError) as error:
+            raise AIError("AI_UNAVAILABLE", "模型预热未完成", 503) from error
+        finally:
+            with self.lock:
+                self.active_sessions.discard(sid)
+            self.worker.release()
+
+    def segment(self,sid,token,payload,ticket=None):
         # Global inference guard: one stateful Predictor, no unbounded work queue.
         if not self.worker.acquire(blocking=False): raise AIError('AI_BUSY','正在处理图片，请稍后重试',429)
-        operation=secrets.token_hex(16)
-        deadline=self.clock()+TIMEOUT
         try:
+            operation=secrets.token_hex(16)
+            ticket = ticket or InferenceTicket(TIMEOUT)
+            ticket.check()
             with self.lock:
                 s=self.get(sid,token)
                 self.active_sessions.add(sid)
@@ -174,12 +254,14 @@ class AISessions:
                 self._persist(sid,s)
                 shutil.rmtree(self.root/sid/'result',ignore_errors=True)
                 w,h=s['image']['width'],s['image']['height']
-                # Decode while holding the session lock; deletion cannot race the open.
+                # Open under the session lock; the file descriptor pins this image.
                 import numpy as np
                 from PIL import Image
                 from ai.preprocessing.image import PreparedImage
-                with Image.open(self.root/sid/'photo.png') as photo:
-                    prepared = PreparedImage(np.array(photo.convert('RGB')), dict(s['image']))
+                photo = Image.open(self.root/sid/'photo.png')
+                meta = dict(s['image'])
+            with photo:
+                prepared = PreparedImage(np.array(photo.convert('RGB')), meta)
             from ai.segmentation import segment_image
             from ai.errors import SegmentationError
             try:
@@ -189,14 +271,13 @@ class AISessions:
                          'points':[[p.x*w,p.y*h,p.label] for p in payload.prompts.points],
                          'box':[box.xMin*w,box.yMin*h,box.xMax*w,box.yMax*h] if box else None}
                 prompts['additional_boxes']=[[b.xMin*w,b.yMin*h,b.xMax*w,b.yMax*h] for b in payload.prompts.additional_boxes]
-                result=segment_image(prepared,prompts,model=self.model,strategy=payload.strategy)
+                ticket.check()
+                with self.embeddings.batch(payload.image_key) as batch:
+                    result=segment_image(prepared,prompts,model=self.model,strategy=payload.strategy)
+                    ticket.check()
+                    return self._publish(sid,s,payload,result,operation,ticket,batch)
             except SegmentationError as e: raise AIError(e.code,'轮廓提取未完成，请调整提示或稍后重试',503) from None
             except ImportError: raise AIError('AI_UNAVAILABLE','图片处理服务尚未就绪，仍可使用手动标注',503) from None
-            with self.lock:
-                s=self.get(sid,token)
-                if s['operation']!=operation: raise AIError('STALE_RESULT','本次请求已失效',409)
-                if self.clock()>deadline: raise AIError('AI_TIMEOUT','图片处理超时，请稍后重试',504)
-                return self._publish(sid,s,payload,result)
         except ImportError:
             raise AIError('AI_UNAVAILABLE','图片处理服务尚未就绪，仍可使用手动标注',503) from None
         except MemoryError:
@@ -214,7 +295,13 @@ class AISessions:
                     self._persist(sid,s)
             except AIError: pass
 
-    def _publish(self,sid,s,payload,result):
+    def check_operation(self, sid, session, operation):
+        if self.closed or self.sessions.get(sid) is not session:
+            raise AIError('AI_SESSION_GONE', '照片会话已关闭', 410)
+        if session['operation'] != operation:
+            raise AIError('STALE_RESULT', '本次请求已失效', 409)
+
+    def _publish(self,sid,s,payload,result,operation,ticket,batch):
         import numpy as np
         from PIL import Image
         summary=[]; masks=result.masks
@@ -227,7 +314,11 @@ class AISessions:
                 'warnings':q['warnings'],'quality':q,'display_priority':c['display_priority'],'edit_revision':0})
         encoded=json.dumps(result.record,ensure_ascii=False,allow_nan=False).encode()
         if len(encoded)>8*1024*1024: raise AIError('RESULT_TOO_COMPLEX','轮廓过于复杂，请缩小目标或调整提示；没有删减轮廓',422)
-        folder=self.root/sid/'result';folder.mkdir(mode=0o700)
+        folder = self.root/sid/(".pending-" + operation)
+        with self.lock:
+            self.check_operation(sid, s, operation)
+            ticket.check()
+            folder.mkdir(mode=0o700)
         try:
             for c,mask in zip(result.record['candidates'],masks):
                 name=c['candidate_id']
@@ -235,20 +326,33 @@ class AISessions:
                 rgba=np.zeros((h,w,4),np.uint8);rgba[mask]=(0,180,130,95)
                 Image.fromarray(rgba).save(folder/(name+'-alpha.png'))
             (folder/'record.json').write_bytes(encoded)
-        except Exception:
-            shutil.rmtree(folder,ignore_errors=True);raise
-        s['result']={'record':result.record,'prompts':payload.prompts.model_dump(),'summary':summary,
-                     'request_id':payload.request_id,'revision':payload.prompt_revision,'edits':{}}
-        self._persist(sid,s)
+            with self.lock:
+                ticket.check()
+                self.check_operation(sid, s, operation)
+                folder.rename(self.root/sid/'result')
+                s['result'] = {'record':result.record, 'prompts':payload.prompts.model_dump(),
+                               'summary':summary, 'request_id':payload.request_id,
+                               'revision':payload.prompt_revision, 'edits':{}}
+                try:
+                    self._persist(sid,s)
+                    ticket.check()
+                except BaseException:
+                    s['result'] = None
+                    shutil.rmtree(self.root/sid/'result', ignore_errors=True)
+                    self._persist(sid,s)
+                    raise
+                self.embeddings.store(batch.pending)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
         return {'session_id':sid,'photo_id':s['photo_id'],'result_id':result.record['result_id'],
                 'request_id':payload.request_id,'prompt_revision':payload.prompt_revision,
                 'coordinate_space':'photo_oriented_normalized_v1','status':result.record['status'],
-                'candidates':summary,'expires_at':s['expires_at']}
+                'candidates':summary,'embedding_cache_hit':bool(batch.hits) and all(batch.hits),'expires_at':s['expires_at']}
 
     def edit(self,sid,token,p):
         """Replay bounded user strokes from raw AI mask; inference is never called."""
         if not self.worker.acquire(blocking=False):raise AIError('AI_BUSY','正在处理图片，请稍后重试',429)
-        deadline=self.clock()+TIMEOUT
+        deadline = self.clock() + TIMEOUT
         try:
             import numpy as np
             from PIL import Image

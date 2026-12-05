@@ -82,23 +82,23 @@ test('deleted V2 placement cannot reopen as falsely confirmed; original photo ca
 
 let pageDef;global.Page=o=>pageDef=o;load('packages/clinical/pages/placement/placement.js');
 function pageFixture(t,sourceId='PAGE'){const source=photo(sourceId),r=placementSession.open(source,'back','back-upper-back',()=>true);assert.equal(r.ok,true,r.message);
- const nav=[],modal=[];global.wx={request:o=>o.fail({errMsg:"synthetic offline"}),getAccountInfoSync:()=>({miniProgram:{envVersion:"develop"}}),getSystemInfoSync:()=>({platform:"devtools"}),nextTick:f=>queueMicrotask(f),enableAlertBeforeUnload:o=>modal.push(o),disableAlertBeforeUnload:()=>{},showModal:o=>modal.push(o),navigateBack:()=>nav.push('photo'),redirectTo:o=>nav.push(o.url)};
+ const nav=[],modal=[],toasts=[],previousWx=global.wx;global.wx={request:o=>o.fail({errMsg:"synthetic offline"}),getAccountInfoSync:()=>({miniProgram:{envVersion:"develop"}}),getSystemInfoSync:()=>({platform:"devtools"}),nextTick:f=>queueMicrotask(f),enableAlertBeforeUnload:o=>modal.push(o),disableAlertBeforeUnload:()=>{},showModal:o=>modal.push(o),showToast:o=>toasts.push(o),navigateBack:()=>nav.push('photo'),redirectTo:o=>nav.push(o.url)};
  const calls={wake:0,retry:0};const p={data:structuredClone(pageDef.data),selectComponent:()=>({previewTransform(){},wake(){calls.wake++},retry(){calls.retry++},invalidateLayout(){}}),setData(c,callback){Object.assign(this.data,c);callback?.()}};for(const[k,v]of Object.entries(pageDef))if(typeof v==='function')p[k]=v.bind(p);
- p.onLoad({draftId:r.draft.id});p.onShow();t.after(()=>p.onUnload());return {p,r,nav,modal,calls,source};}
+ p.onLoad({draftId:r.draft.id});p.onShow();t.after(()=>{try{p.onUnload();}finally{global.wx=previousWx;}});return {p,r,nav,modal,calls,source,toasts};}
 test('production placement page: back focus, drag, sliders, full-view invariance, confirmation and V2 navigation',async t=>{
- const {p,nav}=pageFixture(t),model=getBodyModel('back'),base=fitViewport(375,500,model),vp=focusViewport(base,model.regions.find(x=>x.id==='back-upper-back').bounds);
+ const {p,nav,toasts}=pageFixture(t),model=getBodyModel('back'),base=fitViewport(375,500,model),vp=focusViewport(base,model.regions.find(x=>x.id==='back-upper-back').bounds);
  p.onViewport({detail:{view:'back',modelId:model.id,modelVersion:model.version,viewport:base}});assert.equal(p.data.view,'back');assert.equal(p.data.zoomRegion,'','a coarse entry hint must not zoom the body');
  const key=p.data.interactionKey,initial=annotationSession.snapshot();p.onDrag({detail:{key,phase:'start',delta:{x:0,y:0}}});
  p.onDrag({detail:{key,phase:'move',delta:{x:0,y:.005}}});assert.equal(annotationSession.snapshot(),initial);p.onDrag({detail:{key,phase:'end',delta:{x:0,y:.005}}});
  p.scaleChanging({detail:{value:70}});p.scaleChanged({detail:{value:70}});p.angleChanged({detail:{value:25}});assert.equal(p.data.scalePercent,70);assert.equal(p.data.angle,25);
  const transform=structuredClone(p.data.transform);p.toggleFocus();assert.ok(p.data.focusBounds);p.onViewport({detail:{view:'back',modelId:model.id,modelVersion:model.version,viewport:vp}});assert.deepEqual(p.data.transform,transform);
  p.onOverlayReady({detail:{key,revision:p.data.revision,viewportKey:JSON.stringify(base),ready:true}});await flush();assert.equal(p.data.overlayReady,false,'stale full-body frame cannot acknowledge the explicit focused view');
- p.onOverlayReady({detail:{key,revision:p.data.revision,viewportKey:JSON.stringify(vp),ready:true}});await flush();assert.equal(p.data.valid,true,p.data.message);p.confirmPosition();p.confirmPosition();
+ p.onOverlayReady({detail:{key,revision:p.data.revision,viewportKey:JSON.stringify(vp),ready:true}});await flush();assert.equal(p.data.valid,true,p.data.message);const work=p.confirmPosition();await p.confirmPosition();
  assert.equal(p.data.confirmed,true,p.data.message);assert.equal(annotationSession.snapshot().views.back.completed.length,1);assert.equal(p.data.layer.completed.length,1);
- await flush();p.viewAnnotations();assert.match(nav.at(-1),/pages\/annotate\/annotate\?sessionId=/);
+ await work;assert.deepEqual(toasts,[{title:p.data.message,icon:"none"}]);p.viewAnnotations();assert.match(nav.at(-1),/pages\/annotate\/annotate\?sessionId=/);
 });
 test('drag release settles once and the confirm button can re-enable only after the matching overlay frame',async t=>{
- const {p}=pageFixture(t,'PAGE_DRAG_SETTLE'),model=getBodyModel('back'),vp=fitViewport(375,500,model),key=p.data.interactionKey;
+ const {p,toasts}=pageFixture(t,'PAGE_DRAG_SETTLE'),model=getBodyModel('back'),vp=fitViewport(375,500,model),key=p.data.interactionKey;
  p.onViewport({detail:{view:'back',modelId:model.id,modelVersion:model.version,viewport:vp}});
  const start=p.data.transform,moved={...start,translation:{x:start.translation.x+.01,y:start.translation.y-.005}},revision=p.data.revision;
  p.onDrag({detail:{key,phase:'start',delta:{x:0,y:0}}});assert.equal(p.data.dragging,true);
@@ -110,9 +110,13 @@ test('drag release settles once and the confirm button can re-enable only after 
  p.onOverlayReady({detail:{key,revision:p.data.revision,viewportKey:JSON.stringify(vp),ready:true}});await flush();
  assert.equal(p.data.overlayReady,true);
  assert.equal(!p.data.valid||!p.data.viewport||!p.data.overlayReady||p.data.dragging||p.data.dialog||p.data.calculating,false,'native button condition is enabled');
- p.confirmPosition();await flush();assert.equal(p.data.confirmed,true,p.data.message);
+ await p.confirmPosition();assert.equal(p.data.confirmed,true,p.data.message);
+ assert.deepEqual(toasts,[{title:p.data.message,icon:"none"}]);
 });
-test('production placement page: missing handoff fails without replacing the V2 session',()=>{
+test('production placement page: missing handoff fails without replacing the V2 session',t=>{
+ const previousWx=global.wx;
+ global.wx={getAccountInfoSync:()=>({miniProgram:{envVersion:"develop"}}),getSystemInfoSync:()=>({platform:"devtools"})};
+ t.after(()=>{global.wx=previousWx;});
  const before=annotationSession.snapshot(),p={data:structuredClone(pageDef.data),selectComponent:()=>({previewTransform(){}}),setData(c){Object.assign(this.data,c)}};for(const[k,v]of Object.entries(pageDef))if(typeof v==='function')p[k]=v.bind(p);
  p.onLoad({});assert.match(p.data.error,/失效/);p.onUnload();assert.equal(annotationSession.snapshot(),before);
 });

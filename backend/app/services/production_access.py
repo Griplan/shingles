@@ -18,7 +18,7 @@ ISSUER = "dermatome-https"
 AUDIENCE = "dermatome-mini-program"
 TOKEN_SECONDS = 900
 LOGIN = "/api/v1/access/wechat"
-POST_PATH = re.compile(r"/api/v1/(?:evaluate(?:/body-intersection)?|ai/sessions(?:/[a-f0-9]{32}/(?:photo|segment|edit|confirm))?)")
+POST_PATH = re.compile(r"/api/v1/(?:evaluate(?:/body-intersection)?|ai/sessions(?:/[a-f0-9]{32}/(?:photo|prewarm|segment|edit|confirm))?)")
 SESSION_PATH = re.compile(r"/api/v1/ai/sessions/[a-f0-9]{32}")
 ASSET_PATH = re.compile(r"/api/v1/ai/sessions/[a-f0-9]{32}/assets/[A-Za-z0-9_.-]{1,100}")
 
@@ -142,7 +142,7 @@ class ProductionAccessBoundary:
         login = method == "POST" and path == LOGIN
         if not (login or method == "POST" and POST_PATH.fullmatch(path)
                 or method == "DELETE" and SESSION_PATH.fullmatch(path)
-                or method == "GET" and ASSET_PATH.fullmatch(path)):
+                or method == "GET" and (ASSET_PATH.fullmatch(path) or path == "/api/v1/atlas/lateral-v2.1")):
             return await reject("NOT_FOUND", "接口不存在", 404)
         identity = getattr(scope["app"].state, "production_identity", None)
         if identity is None:

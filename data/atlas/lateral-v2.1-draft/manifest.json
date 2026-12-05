@@ -1,0 +1,22 @@
+{
+  "templateId": "neutral-lateral-torso-v1",
+  "templateVersion": "0.2.1",
+  "geometryId": "lateral-torso-waist-skin-v2.1",
+  "regionSetId": "lateral-torso-seams-v2.1",
+  "atlasType": "SCHEMATIC",
+  "reviewStatus": "NOT_MEDICALLY_VALIDATED",
+  "intendedUse": "INTERACTIVE_SIMULATION",
+  "sourceType": "ARTIFICIALLY_CONSTRUCTED",
+  "medicalReviewStatus": "pending",
+  "mappingEnabled": false,
+  "atlasId": "lateral-torso-goran-bridge-draft-v2",
+  "atlasVersion": "lateral-torso-goran-bridge-draft.2.1",
+  "sourceTitle": "Goran_tek-en · Dermatomes labeled, male front/back (2022) · lateral bridge draft",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Dermatomes_labeled,_male_front_3d-shaded.svg",
+  "attribution": "Goran_tek-en / Wikimedia Commons / CC BY-SA 4.0；正背面注册参考区用于锚点提取与审计，侧面分界为新增示意插值。",
+  "license": "CC BY-SA 4.0",
+  "sourceLicenseStatus": "verified",
+  "technicalValidationStatus": "passed_offline_geometry",
+  "coverageNote": "正面模板代理点与背面近脊柱参考经约束后生成的侧面示意。分区及参考线待医学审核。",
+  "contentSHA256": "85d2fc1a2ebac854b7039a28dbd59cf1a4a1a54cff22ff7a8f9976c15945ace7"
+}

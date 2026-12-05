@@ -4,6 +4,7 @@ from time import perf_counter
 
 import numpy as np
 
+from ai.inference.embedding_cache import current_batch
 from ai.errors import SegmentationError
 
 SOURCE_COMMIT = "f706ad9c4eb7f219c00d9050e46328518ffb65d2"
@@ -71,7 +72,11 @@ class MobileSAM:
             self.sync()
             start = perf_counter()
             with self.torch.inference_mode():
-                self.predictor.set_image(rgb, image_format="RGB")
+                batch = current_batch.get()
+                if batch is None or batch.cache.capacity <= 0 or batch.cache.ttl <= 0:
+                    self.predictor.set_image(rgb, image_format="RGB")
+                else:
+                    batch.prepare(self, rgb)
                 self.sync()
                 encoded = perf_counter()
                 points = prompts["points"]

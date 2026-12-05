@@ -1,0 +1,15 @@
+{
+  "boundarySystem": "schematic_skin_partition",
+  "boundaryLicenseStatus": "verified",
+  "sources": [
+    {
+      "id": "lateral-goran-proxy-bridge-v2",
+      "purpose": "artificial_partition_design",
+      "author": "Goran_tek-en (source atlas); repository (bridge)",
+      "url": "https://commons.wikimedia.org/wiki/File:Dermatomes_labeled,_male_front_3d-shaded.svg",
+      "license": "CC BY-SA 4.0",
+      "licenseStatus": "verified",
+      "boundaryEvidence": "Schematic interpolation from anterior template proxies and constrained reference to the medial back trace."
+    }
+  ]
+}

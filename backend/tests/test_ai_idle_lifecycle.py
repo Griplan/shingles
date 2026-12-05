@@ -88,3 +88,25 @@ def test_controlled_capacity_is_released_by_delete_and_idle_sweep(tmp_path, monk
     assert third["session_id"] in service.sessions
     assert service.create(owner_id="b")
     service.close()
+
+
+def test_startup_and_offline_orphan_cleanup_preserve_live_state(tmp_path, monkeypatch):
+    from deployment.cleanup import cleanup
+    from app.main import app
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("DERMATOME_ENV", "controlled")
+    monkeypatch.setenv("API_ACCESS_SHA256", "1" * 64)
+    monkeypatch.setenv("ENABLE_AI_SEGMENTATION", "1")
+    monkeypatch.setenv("AI_TEMP_ROOT", str(tmp_path))
+    service = AISessions(tmp_path)
+    record = service.create()
+    folder = service.root / record["session_id"]
+    service.close()
+    orphan = folder / "upload.bin"
+    orphan.write_bytes(b"synthetic")
+    with TestClient(app):
+        assert not orphan.exists() and (folder/"session.json").is_file()
+        assert record["session_id"] in app.state.ai_sessions.sessions
+    orphan.write_bytes(b"synthetic")
+    cleanup(folder.parent)
+    assert not orphan.exists() and (folder/"session.json").is_file()

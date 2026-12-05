@@ -60,7 +60,11 @@ def _raw_geometry(value: MultiPolygonGeometry) -> dict:
 
 def clip_to_body(payload: BodyIntersectionRequest) -> BodyIntersectionResponse:
     try:
-        body_blob = BODY_FILE.read_bytes()
+        from app.services import lateral_atlas
+        lateral = payload.view in lateral_atlas.VIEWS
+        if lateral and payload.template_id != lateral_atlas.BASIS['templateId']:
+            raise EvaluationError('VIEW_UNSUPPORTED', '当前人体模板不支持侧面视图', 422)
+        body_blob = (lateral_atlas.BODY_FILE if lateral else BODY_FILE).read_bytes()
         body_data = json.loads(body_blob)
         if body_data.get("coordinateSystem") != "normalized_2d_top_left":
             raise ValueError("body coordinate system")
