@@ -3,9 +3,9 @@ import asyncio
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
-from app.schemas.ai import SessionCreated, PhotoUploaded, SegmentRequest, SegmentResponse, ConfirmRequest, ConfirmedPhoto, EditRequest, EditedCandidate
+from app.schemas.ai import PrewarmRequest, SessionCreated, PhotoUploaded, SegmentRequest, SegmentResponse, ConfirmRequest, ConfirmedPhoto, EditRequest, EditedCandidate
 from app.services.ai_limits import MAX_UPLOAD_BYTES
-from app.services.ai_sessions import AIError, TIMEOUT
+from app.services.ai_sessions import AIError, TIMEOUT, InferenceTicket
 
 router=APIRouter(prefix='/ai/sessions',tags=['ai-development'])
 def runtime(request):
@@ -44,11 +44,41 @@ async def upload(sid:str,request:Request):
 @router.post('/{sid}/segment',response_model=SegmentResponse)
 async def segment(sid:str,payload:SegmentRequest,request:Request):
     service,token=auth(request,sid)
+    return await run_inference(service, service.segment, sid, token, payload)
+
+
+@router.post('/{sid}/prewarm')
+async def prewarm(sid: str, payload: PrewarmRequest, request: Request):
+    service, token = auth(request, sid)
+    return await run_inference(service, service.prewarm, sid, token, payload)
+
+
+async def run_inference(service, method, sid, token, payload):
+    if not service.admission.acquire(blocking=False):
+        raise AIError("AI_BUSY", "正在处理图片，请稍后重试", 429)
+    ticket = InferenceTicket(TIMEOUT)
+
+    def work():
+        try:
+            ticket.check()
+            return method(sid, token, payload, ticket)
+        finally:
+            service.admission.release()
+
     try:
-        return await asyncio.wait_for(asyncio.to_thread(service.segment,sid,token,payload),TIMEOUT)
-    except asyncio.TimeoutError:
-        service.invalidate(sid,token,payload.request_id)
-        raise AIError('AI_TIMEOUT','AI处理超时，请稍后重试',504) from None
+        future = asyncio.get_running_loop().run_in_executor(None, work)
+    except BaseException:
+        service.admission.release()
+        raise
+    try:
+        return await asyncio.wait_for(asyncio.shield(future), TIMEOUT)
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+        ticket.cancelled.set()
+        future.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        raise AIError("AI_TIMEOUT", "图片处理超时，请稍后重试", 504) from None
+
 
 @router.post('/{sid}/confirm',response_model=ConfirmedPhoto)
 def confirm(sid:str,payload:ConfirmRequest,request:Request):

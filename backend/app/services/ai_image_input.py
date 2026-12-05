@@ -1,5 +1,6 @@
 """Decode an uploaded source with bounded memory before MobileSAM sees it."""
 from dataclasses import dataclass
+from io import BytesIO
 import math
 from pathlib import Path
 import warnings
@@ -43,7 +44,7 @@ def _target_size(width: int, height: int, max_pixels: int) -> tuple[int, int]:
 
 
 def prepare_upload_image(
-    path: str | Path,
+    path: str | Path | bytes,
     *,
     max_bytes: int = MAX_UPLOAD_BYTES,
     max_source_pixels: int = MAX_SOURCE_PIXELS,
@@ -56,12 +57,12 @@ def prepare_upload_image(
     bounded image used by MobileSAM and normalized photo coordinates.
     """
     try:
-        image_path = Path(path)
-        if image_path.stat().st_size > max_bytes:
+        size = len(path) if isinstance(path, bytes) else Path(path).stat().st_size
+        if size > max_bytes:
             raise SegmentationError("IMAGE_TOO_LARGE", "Image exceeds the upload limit.")
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(image_path) as source:
+            with Image.open(BytesIO(path) if isinstance(path, bytes) else path) as source:
                 if source.format not in {"JPEG", "PNG", "WEBP"}:
                     raise SegmentationError(
                         "UNSUPPORTED_FORMAT", "Use a still JPEG, PNG or WebP."

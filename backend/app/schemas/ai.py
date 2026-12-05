@@ -33,8 +33,11 @@ class PhotoPrompts(StrictModel):
         if self.box is None and not any(p.label == 1 for p in self.points): raise ValueError('No foreground')
         if self.additional_boxes and self.box is None: raise ValueError('Additional regions require initial box')
         return self
-class SegmentRequest(StrictModel):
+class PrewarmRequest(StrictModel):
     photo_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+class SegmentRequest(PrewarmRequest):
+    image_key: str | None = Field(default=None, max_length=160)
     request_id: str = Field(min_length=1,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
     prompt_revision: Annotated[StrictInt,Field(ge=0,le=1_000_000)]
     prompts: PhotoPrompts
@@ -89,6 +92,7 @@ class EditedCandidate(StrictModel):
     coordinate_space: Literal['photo_oriented_normalized_v1']
     candidate: Candidate
 class SegmentResponse(StrictModel):
+    embedding_cache_hit: bool = False
     session_id: str
     photo_id: str
     result_id: str

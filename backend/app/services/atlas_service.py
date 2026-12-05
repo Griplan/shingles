@@ -37,6 +37,9 @@ def valid_geometry(raw):
     return geom
 
 def load_dataset(identity: Identity) -> Dataset:
+    from app.services import lateral_atlas
+    if identity.atlas_id == lateral_atlas.ATLAS_ID:
+        return lateral_atlas.load(identity)
     if identity.atlas_id == 'perineum-schematic-v1':
         from app.services.perineum_schematic_service import load_perineum_schematic_dataset
         return load_perineum_schematic_dataset(identity)

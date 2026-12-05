@@ -2,6 +2,8 @@
 Description=Expire only dermatome temporary photo sessions
 [Service]
 Type=oneshot
+WorkingDirectory=/srv/dermatome-mapper
+EnvironmentFile=-/srv/dermatome-mapper/config/service.env
 User=dermatome
 Group=dermatome
 ExecStart=/usr/bin/python3 /srv/dermatome-mapper/deployment/cleanup.py

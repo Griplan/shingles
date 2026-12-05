@@ -62,6 +62,8 @@ def load_local_dataset(identity: Identity, config) -> Dataset:
                 or registration['status'] != 'passed_offline_geometry'
                 or registration['geometryId'] != config.BASIS['geometryId']):
             raise ValueError('local surface anatomical boundary evidence')
+        if "surface_scale" in registration:
+            manifest = {**manifest, "surface_scale": registration["surface_scale"]}
         # Source IDs must name boundary evidence, not merely the display surface's license.
         source_ids = {source['id'] for source in sources['sources']
                       if source.get('purpose') == ('artificial_partition_design' if getattr(config,'SCHEMATIC',False) else 'dermatome_boundaries')

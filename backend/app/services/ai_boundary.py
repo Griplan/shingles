@@ -26,6 +26,10 @@ async def lifespan(app):
                         try: await asyncio.to_thread(app.state.ai_sessions.sweep)
                         except OSError: pass  # Retry next scan; do not lose the cleanup loop.
             task=asyncio.create_task(sweep())
+    else:
+        from app.services.ai_sessions import session_root
+        from app.services.upload_cleanup import sweep_when_unowned
+        sweep_when_unowned(session_root())
     try: yield
     finally:
         stop.set()
