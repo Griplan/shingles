@@ -6,6 +6,7 @@ import {canvasToNormalized,projectNormalizedToCanvas} from "../../../../utils/co
 import {readTouch} from "../../../../utils/body-debug";
 import {PlacementPreview} from "./preview";
 import {canvasBackingSize,windowPixelRatio} from "../../../../utils/canvas-size";
+import {drawHeightReferenceBands,HeightReferenceBand} from "../../../../utils/cross-view-reference";
 type Context=WechatMiniprogram.CanvasRenderingContext.CanvasRenderingContext2D;
 type Rect=WechatMiniprogram.BoundingClientRectCallbackResult;
 interface Runtime {alive:boolean;visible:boolean;pending:boolean;epoch:number;inputKey:string;queue:Promise<void>;
@@ -16,8 +17,12 @@ const states=new WeakMap<object,Runtime>();
 Component({
  properties:{view:{type:String,value:"front"},draftId:String,prepared:{type:null,value:null as PreparedPhotoGeometry|null},
   transform:{type:null,value:null as PlacementTransform|null},viewport:{type:null,value:null as ViewportTransform|null},
+  referenceBands:{type:Array,value:[] as HeightReferenceBand[]},
   interactionKey:String,revision:Number,layoutRevision:Number,disabled:Boolean},
- observers:{"view,draftId,prepared,transform,viewport,interactionKey,revision,layoutRevision,disabled"(){this.syncInput();this.queueDraw();}},
+ observers:{
+  "view,draftId,prepared,transform,viewport,interactionKey,revision,layoutRevision,disabled"(){this.syncInput();this.queueDraw();},
+  "referenceBands"(){this.queueDraw();},
+ },
  lifetimes:{created(){states.set(this,{alive:false,visible:true,pending:false,epoch:0,inputKey:"",queue:Promise.resolve(),node:null,ctx:null,initializing:null,
   frame:null,timer:null,frameEpoch:0,preview:null,source:null,sourceKey:"",local:null,localRevision:-1,rect:null,start:null,base:null,delta:{x:0,y:0},dragging:false});},
   ready(){const s=states.get(this);if(s)s.alive=true;this.queueDraw();},
@@ -39,7 +44,7 @@ Component({
    if(!s?.alive||!s.visible||this.properties.disabled||key!==this.properties.interactionKey||revision<this.properties.revision||revision<s.localRevision)return;
    s.local=transform;s.localRevision=revision;this.queueDraw();
   },
-  cancelGesture(){const s=states.get(this);if(s){s.epoch++;s.start=null;s.base=null;s.rect=null;s.dragging=false;s.delta={x:0,y:0};s.local=null;s.localRevision=-1;s.queue=Promise.resolve();}},
+  cancelGesture(){const s=states.get(this);if(s){const wasDragging=s.dragging;const delta=s.delta;const local=s.local;s.epoch++;s.start=null;s.base=null;s.rect=null;s.dragging=false;s.delta={x:0,y:0};s.local=null;s.localRevision=-1;s.queue=Promise.resolve();if(wasDragging)this.triggerEvent("placementdrag",{key:this.properties.interactionKey,phase:"cancel",delta,transform:local||undefined});}},
   invalidateLayout(){this.touchCancel();},
   cancelFrame(){const s=states.get(this);if(!s)return;s.frameEpoch++;
    if(s.frame!==null)s.node?.cancelAnimationFrame(s.frame);if(s.timer!==null)clearTimeout(s.timer);
@@ -87,7 +92,9 @@ Component({
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,v.viewportWidth,v.viewportHeight);
     ctx.save();try{
      ctx.beginPath();ctx.rect(0,0,v.viewportWidth,v.viewportHeight);ctx.clip();
-     s.preview.draw(ctx,v,t,getBodyModel(this.properties.view==="back"?"back":"front"),s.dragging);
+     const model=getBodyModel(this.properties.view==="back"?"back":"front");
+     try{drawHeightReferenceBands(ctx,v,model,this.properties.referenceBands as HeightReferenceBand[]);}catch{}
+     s.preview.draw(ctx,v,t,model,s.dragging);
     }finally{ctx.restore();}
     // Only settled frames acknowledge a page revision. Moving frames never bridge state.
     if(!s.local)this.reportReady("ready",snapshot);

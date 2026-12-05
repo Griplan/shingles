@@ -230,6 +230,26 @@ page {
   max-width: none !important;
 }
 
+.cross-view-tip {
+  display: block;
+  font-size: 12px;
+  line-height: 17px;
+  color: #64748B;
+  text-align: center;
+}
+
+.supplement-badge {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #EBF3FF;
+  border: 1px solid #BFDBFE;
+  color: #165DFF;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
 /* 第 1 层：状态提示条 */
 .status-banner {
   display: flex;

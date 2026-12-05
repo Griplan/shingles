@@ -1,98 +1,164 @@
-# AI Coding Agent 开发规范
+# dermatome-mapper Agent 交接规范
 
-本文件适用于整个 `dermatome-mapper/`。所有开发围绕“人体病灶标注与神经皮节空间映射”，系统仅供辅助定位、教学和研究，不作临床确诊。
+## 1. 授权和开工
 
-## 1. 开工检查与版本边界
+- 本文件是仓库默认工程规范。以当前用户明确授权的范围为准。
+- 本项目提供人体区域标注、可选照片轮廓提取、参考图谱几何匹配。
+- 图谱几何面积和模型候选仅用于对应功能，医生审核状态需如实呈现。
+- 开工先读取本文件、task.md 的相关段落和任务直接涉及的契约文件。
+- 检查 git status --short 和相关 diff，保留其他任务的修改和未跟踪文件。
+- 以现有工作树建立基线。发现已有失败时记录原因和原始命令。
+- 根目录通过 git rev-parse --show-toplevel 或脚本位置定位，引用路径时加引号。
+- 禁止在可移植脚本、配置或文档中固化开发机绝对路径。
+- 提交、推送、部署、送审、正式开关与服务器变更须有明确授权。
 
-1. 每次修改前读取本文件和 `task.md`，确认用户本轮授权的版本、目标、前置条件、任务状态及相关依赖。
-2. 检查目录、相关代码、接口、现有测试及工作区改动；已有文件不得直接覆盖或删除。
-3. 每轮只实现用户明确指定的版本。当前授权为 **V4：参考图谱空间匹配、接口与基础结果展示**（用户已验收V2；本轮允许V4.1～V4.4开发测试环境的真实几何交集、覆盖与结果展示，保留V2编辑、图谱边界及既有医审状态；正式医疗映射默认禁用，不开发后续增强）。保留人体模板、素材、粗区域与坐标系统。不能以“顺手完善”为由实现未来版本。
-4. V0 允许最小页面导航、健康检查、明确的未实现响应、空图谱结构与静态校验；不允许人体绘制、Canvas 标注、多边形匹配、诊断规则、模型下载、训练、推理或外部 AI 调用。
-5. 不引入数据库、Redis、Docker、Kubernetes、微服务、登录、复杂权限、云依赖、3D 引擎或大模型 API，除非后续得到明确需求。
-6. V1 允许原创中性人体 Canvas 路径、正背面独立 UI 区域、选择高亮、区域放大/复位及纯坐标变换。UI 区域不是医学皮节；无需取得正式医学图谱即可开发展示，但不得启用医学映射。用户本轮要求优先于旧版 V1 必须取得医学图谱的前置条件。
+## 2. 实际技术栈
 
-## 2. 唯一进度台账
+- 微信原生小程序使用 TypeScript、WXML、WXSS 和 Canvas 2D。
+- 前端以 TypeScript 5.9.3 和微信 API typings 5.2.3 做本地静态验证。
+- 前端自动测试通过 scripts/test_miniprogram.cjs 编译临时 JS 再运行 node:test。
+- FastAPI、Uvicorn 和 Pydantic v2 提供 API。Python 依赖下限为 3.11。
+- Shapely v2 承担几何验证、裁剪、并集与面积计算。
+- 可选 AI 环境使用 MobileSAM vit_t、PyTorch、Pillow、NumPy 和 Shapely。
+- 业务代码主数据流使用本地 JSON、内存状态与私有临时文件。
+- 微信正式鉴权及 HTTPS 路由与开发／受控环境分开配置。
 
-1. `task.md` 是唯一总进度记录文件；README 和设计文档只能概述状态并链接台账，不能维护另一份任务进度表。
-2. 任务使用 Markdown Checkbox 和 `TODO / IN_PROGRESS / DONE / FAILED / BLOCKED`。只有实际完成才勾选；未开始必须保持 TODO。
-3. 完成修改后更新当前任务、实际文件改动、执行命令、测试结果、证据路径、已知问题和下一步。
-4. 计划与实际结果分栏记录。历史记录只追加，纠错需新增记录说明原因；不得覆盖失败实验或旧结论。
-5. 测试状态独立使用 `NOT_RUN / FAILED / PASSED`。不得把静态检查、模拟测试或文档检查说成真机/临床/端到端验证。
+## 3. 目录职责和保护区
 
-## 3. 实验真实性与证据
+| 位置 | 职责 | 默认修改边界 |
+|---|---|---|
+| backend/app/ | API、访问控制、图谱加载与几何临时会话 | 须在授权范围内，联动契约、前端、测试和文档 |
+| miniprogram/ | 原生页面、人体画布、状态、接口客户端 | 保持旧路由、分包边界和坐标合同 |
+| ai/ | 可选的离线分割、图片预处理、模型和掩码后处理 | 生产模型及业务实现须单独授权 |
+| data/atlas/、data/body/ | 版本化图谱、人体轮廓与发布摘要 | 原文件只读，新版本显式注册 |
+| docs/research/ | 参考来源与图谱技术记录 | 原始来源保留及保留许可证 |
+| tools/lateral_atlas_builder/ | v2.1 离线几何草案、审稿图和 SHA-256 | 工具产物独立于业务注册 |
+| tools/annotation_workspace/ | 本地离线标注工作区与患者数据 | 私有，只按明确授权访问 |
+| ai/models/、models/mobilesam/ | 生产基准来源、本地旧版模型库 | 权重只读，目录受 Git 保护 |
+| experiments/mobilesam_lora/ | 隔离训练代码、模型注册库和私有评估 | 权重、输出、患者分组和图片禁止追踪 |
+| deployment/ | 服务进程、代理、正式鉴权安装与清理 | 高危区，生产操作须明确授权 |
+| tests/、backend/tests/、ai/tests/ | 前端、后端及分割回归 | 仅使用合成输入或经过许可的公共素材 |
 
-1. 禁止虚构实验、准确率、性能、数据规模、训练结果、医学结论及测试通过情况。
-2. 未运行写 `NOT_RUN` 并注明原因；执行失败写 `FAILED`，保留命令、退出码和错误摘要；通过必须有真实执行结果。
-3. 每次实验至少记录日期、环境、命令、输入、结果、证据和问题。可脱敏的原始日志放在 `docs/validation-records/`，由 `task.md` 索引；日志不是第二份进度台账。
-4. 核心计算逻辑在其获准开发的版本必须具备独立单元测试，覆盖边界与非法输入；不能提前写假的通过记录。
-5. 几何算法正确性与医学映射正确性分开评估；几何重叠比例绝不是医学诊断置信度。
+- 不回滚用户已有改动，不用 git reset、git clean 或强制覆盖解决冲突。
+- 公共 atlas fixture 可读。患者原图、标注、Mask、患者切分和权重只在授权范围内访问。
+- 不将未审核、许可不明或人工示意图谱标为医学验证通过。
+- 侧面草案的几何通过与医生审核分开记录。
 
-## 4. 医学数据与图谱准入
+## 4. 业务契约
 
-1. 不得编造皮节边界、神经节段分布、诊断规则、参考文献或医学实验结论。
-2. 每版图谱必须记录来源、版本、许可、医学审核状态及与背景图片的对应关系；审核需要可追溯的审核人/角色、日期、范围与记录。
-3. 当前 `data/atlas/v1/` 是未验证空结构；保持 `validation_status: unverified`、`mapping_enabled: false`，正背面 `regions: []`。版本号不意味着已发布或可用于医学映射。
-4. 来源不明、许可未确认、空图谱或未经必要审核的图谱不能当成正式医学数据启用。未来启用须按 `docs/atlas-spec.md` 走验证流程。
-5. 人工几何数据只放 `backend/tests/fixtures/`，显式标记 synthetic，使用非医学区域名称。不得写入正式图谱目录或伪装成真实皮节。
-6. 系统只提供可能相关的候选节段，允许多个或无匹配；不得机械映射成唯一确定受累神经节。
+- API 以 backend/app/main.py 和 backend/app/schemas/ 的实际合同为准。
+- 修改字段时同步 miniprogram/types/、services/、响应守卫、docs/api.md 与测试。
+- 错误包络为 error.code 和 error.message。校验失败不可回显完整输入。
+- 不用成功响应代替推理失败、图谱不可用、无权限或非法坐标。
+- 参考求交接受每个请求一套模板、图谱身份和摘要。
+- 模板和图谱身份包含版本、geometryId、regionSetId 与内容 SHA-256。
+- 同一图谱只接受已注册的视面，不能以客户端提供的路径读取文件。
+- 身体坐标为 body_template_normalized_v1，左上原点，X 右、Y 下，范围 [0,1]。
+- 照片坐标为 photo_oriented_normalized_v1，跨入人体必须经人工放置与验证。
+- Canvas 视口、DPR、缩放和平移只用于显示，禁止当持久化坐标。
+- 解剖左右以患者视角为准，前后和局部视图均属于独立平面。
+- 显式 Polygon/MultiPolygon 在匹配时要求闭环、正面积、有效拓扑和身体内几何。
+- 预裁剪路由独立。确认皮肤内保留、面积和回显合同后方可提交匹配。
+- V4 按面做几何并集。分母为该片或该面标注并集面积。
+- covered 与 uncovered 守恒。候选可重叠，候选百分比不直接相加。
+- 不改变 JPEG/PNG 的 EXIF 定向、照片到 Mask 像素映射或弹窗确认边界。
+- 参考结果保持医学审核状态、来源与许可字段。
 
-## 5. 坐标和左右侧
+## 5. 改图谱前的联动检查
 
-1. 持久化与 API 坐标统一为标准图谱归一化二维坐标：`x ∈ [0,1]`、`y ∈ [0,1]`，原点为图谱画布左上角，x 向右，y 向下。
-2. 正面与背面各自拥有独立坐标空间；不得通过水平翻转代替另一视图的图谱。
-3. 屏幕像素、Canvas backing-store 像素、设备像素比、缩放和平移仅用于展示，不能作为原始标注存储。未来转换规则见 `docs/atlas-spec.md`。
-4. 左右侧指人体解剖学左右。标准正面图中人体左侧在屏幕右侧；标准背面图中人体左侧在屏幕左侧。以来源图实际方向核验，不可默默镜像。
-5. 坐标、视图、图谱版本和背景版本须一起传递/关联，防止跨图谱误用。
+1. 明确 source、license、医学审核、templateId、版本和视面。
+2. 确认是否修改统计多边形。视觉引导线应保留为单独显示层。
+3. 明确 canonical JSON、source-map、registration、manifest 与人体文件的摘要顺序。
+4. 核对 backend/app/services/atlas_service.py 与对应 local-surface loader。
+5. 核对 backend/app/schemas/evaluate.py 的 view 枚举和 body_intersection.py 的独立入口。
+6. 同步小程序视图类型、模型注册、生成资源及 matching-guards.ts。
+7. 验证左右朝向、遮挡、坐标失配、分包边界和旧客户端错误行为。
+8. 原版正背、手足腋下会阴与侧面草案分开验收。
+9. 光栅来源审阅、2D 拓扑测试以及医学审核分别记录。
+10. 无显式写入授权时，生成器只允许运行 --check 或独立临时目录干跑。
 
-## 6. 接口与模块边界
+## 6. AI 模型版本管理
 
-1. 小程序使用原生 TypeScript/WXML/WXSS，未来绘制使用 Canvas 2D；不引入跨端框架。
-2. 小程序负责交互与展示；后端负责验证、图谱加载、几何计算、候选匹配及评估；AI 仅为未来可选图像分析模块。
-3. 后端核心不得导入 `ai/` 或把模型、GPU、外部服务作为启动前提。
-4. 修改 API 必须在同一任务同步 Pydantic Schema、TypeScript 类型、`docs/api.md` 和相关测试，并说明字段变化及兼容性。
-5. V0 只有 `GET /api/v1/health` 提供真实功能；atlas/evaluate 使用 HTTP 501 和明确错误对象，不能返回模拟的正常医学结果。
-6. 不为未实现的业务提前创建复杂 schema、抽象层或服务实现。占位模块写清版本和职责即可。
+- 新实验的官方基准封存于 experiments/mobilesam_lora/model_registry/v0.0_base/。
+- 官方底模和 manifest 封存只读，校验内容，禁止就地覆盖。
+- 每轮从同一官方基准重新训练。禁止在上一轮微调或合并权重上继续叠训。
+- 新版本以 v0.x_<数据量>_<训练日期> 创建独立目录。
+- 记录模型架构、来源、种子、权重 SHA-256、数据切分、评估范围和进入场景。
+- 训练、验证与测试按患者分组。同一患者的全部图像应在同一分组。
+- 继承 experiments/mobilesam_lora/fixed_test_patients_seed.json 的固定测试患者。
+- 固定测试样本排除于训练、采样选择、阈值调优和模型挑选。
+- 比较基准与微调时固定切分、提示、尺度和计算口径。
+- 评估分别记录可追溯产物和匿名汇总，临床材料只留私有目录。
+- active_isat_mobile_sam.pt 专供标注工作区，切换前核验 SHA-256。
+- active_prod_mobile_sam.pt 与生产运行权重的使用范围分别确认。
+- v0.1 只有本地预标用途，生产基准由现有运行合同校验。
+- 严禁自动下载模型或把错误权重替换成近似模型。
 
-## 7. 错误处理
+## 7. 隐私与 Git
 
-1. 不得把错误转成伪造成功响应；异常不能返回假的候选节段。
-2. 后续版本必须区分输入格式错误、标注几何错误、图谱不存在、图谱未验证、无匹配、多候选和内部异常。按 `docs/api.md` 的状态码和业务码约定同步实现与测试。
-3. 无匹配和多候选是有效业务结果，不应误报为服务端异常；未验证图谱必须阻止医学映射。
-4. V0 不宣称已实现未来的验证与错误分类。保留 FastAPI 标准请求校验错误的文档说明，未实现接口固定返回 501。
-5. 日志记录技术错误摘要，不打印身份信息、完整标注载荷、照片或模型输入。
+- 当任务明确要求保护数据时，先做 git check-ignore 和 git ls-files。
+- 禁止读取、打印或上传任务未授权的病例、原图、Mask 或权重。
+- 新测试在 tmp_path 中创建合成图片、假文件和随机假令牌。
+- 生产照片临时保存在私有会话目录，EXIF 定向后重新编码后才能提供预览。
+- 去除 EXIF 不会遮掉像素中的文字、脸部等身份信息。
+- 日志只记录最少技术字段，禁止完整病例、请求体、令牌、原始图片或 embedding。
+- 已追踪项不受 gitignore 保护。发现问题报告路径类别和范围，避免展示内容。
+- 私有目录不得强制添加。禁止将文件复制到未忽略的新输出目录。
+- 校验所需文件名规则时使用假路径和 Git 元数据，避免遍历真实患者产物。
+- 不打印生产实际密钥、设备环境密钥和临时访问凭据。
 
-## 8. 代码、依赖与验证
+## 8. 本地开发命令
 
-1. 代码保持简洁、类型明确、职责单一；优先复用已有模块，避免重复和无需求的设计模式。
-2. Python 依赖统一声明在 `backend/pyproject.toml`，使用项目独立虚拟环境；Python 要求 3.11+。前端工具依赖放小程序 package.json。
-3. 修改前读取相关文件；不擅自重构无关模块，不随意删除已有代码，不覆盖用户改动。
-4. 按修改范围执行真实检查：后端 pytest、图谱结构检查、小程序 TypeScript/路径检查。界面编译、导航和真机验证必须在微信开发者工具/设备实际执行后才可写通过。
-5. 核对 `.gitignore`，防止虚拟环境、缓存、构建产物、密钥、私密配置、患者数据或模型权重入库。
-6. 不自动执行破坏性 Git 操作；未经要求不提交、不推送代码。初始化本地仓库不能等同于已提交或发布。
+在仓库根目录运行。离线回归使用已经安装的 ai/.venv 和 miniprogram/node_modules。
+测试运行器将 Python 测试固定到本地 test 环境，逐项记录失败状态。
 
-## 9. 数据安全
+```sh
+python3 -B tests/run_regression.py
+python3 -B tests/run_regression.py --suite python
+python3 -B tests/run_regression.py --suite miniprogram
+python3 -B tests/run_regression.py --suite checks
+PYTHONPATH="$PWD/backend:$PWD" ai/.venv/bin/python -B -m pytest -q -p no:cacheprovider tests/contracts
+PYTHONPATH="$PWD/backend:$PWD" ai/.venv/bin/python -B -m pytest -q -p no:cacheprovider backend/tests/test_body_intersection.py backend/tests/test_evaluate_api.py
+npm --prefix miniprogram run typecheck
+npm --prefix miniprogram test
+ai/.venv/bin/python -B scripts/check_atlas.py
+ai/.venv/bin/python -B scripts/check_preview_atlas.py
+ai/.venv/bin/python -B scripts/sync_atlas.py --check
+ai/.venv/bin/python -B scripts/sync_matching_body.py --check
+ai/.venv/bin/python -B scripts/check_miniprogram_packages.py --top 0
+git diff --check
+```
 
-1. 患者照片、身份信息及可关联患者的标注视为敏感数据；禁止放入公开仓库或实验日志。
-2. 不擅自上传图像到第三方 AI/云服务；合法授权、去标识化、处理目的与删除策略必须先明确。
-3. 本地测试优先使用人工合成或具备明确许可的数据，真实数据须隔离存储且不得复制到代码目录。
-4. V0 无上传、登录、持久化或业务日志采集。后续功能按 `docs/privacy.md` 落实最小采集、保留期限和删除流程。
-5. 发现敏感文件时停止其传播，记录脱敏后的问题并告知用户；不要在报告中再次暴露内容。
+本机只绑定回环的 V4 服务。
 
-## 10. 完成报告
+```sh
+PYTHONPATH="$PWD/backend:$PWD" DERMATOME_ENV=development ENABLE_REFERENCE_MATCHING=1 backend/.venv/bin/python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+curl --fail http://127.0.0.1:8000/api/v1/health
+```
 
-每次结束都应报告：本次版本、完成任务、新增文件、修改文件、实际测试命令和结果、未完成内容、未验证内容、风险与限制、下一步建议。给出关键文件链接；明确是否满足全部验收条件，不得因代码已生成就宣称产品已验证。
+- 有授权读取官方本地权重时，才用启动AI后端.command 启动真实推理服务。
+- scripts/test_cloud_*.py 与公网测试脚本需显式授权，离线总入口不包含这些脚本。
+- 图谱检查与分包估算不能代替微信原生编译、真机点击或临床审核。
+- 目录内现有测试不得移除、放宽断言或降为跳过以掩盖失败。
 
-## 11. 人体模板与调试（V1.1）
+## 9. 双模型文件交接
 
-1. 视觉资源、模型配置、UI区域与坐标计算分开；几何变化必须新模板版本并核验区域绑定。仅配色/线条变化且几何完全一致才可沿用坐标。
-2. 未来医学图谱及病灶均须绑定模板版本和view；同宽高比不证明解剖对应，不更改当前未验证图谱。
-3. V1.1允许默认关闭的坐标调试与单点十字；调试点不属于病灶、不得写入病灶数据或持久化。换面清理，缩放保留原归一化点。
-4. 人体轮廓外不能视为有效人体点；逻辑画布内留白和画布外分别提示，不吸附边缘。
+- 当收到 .ai_handoff/task.md 时，先阅读授权、目标、风险区域和验收标准。
+- .ai_handoff/ 已从 Git 忽略。交接记录不得放入任何密钥、病例信息或复制权重。
+- 任务完成后写 .ai_handoff/report.md，保持可快速接续。
+- report.md 至少包含目标完成状态、精简验收摘要、修改文件列表。
+- 列出独立复现命令、退出码、用例总数、耗时及未运行项目。
+- 只记录产出图片的仓库相对路径。私密路径用可识别的目录级别替代个人编号。
+- 报告已有工作树阻塞、遗留问题和下一步依赖。
+- 常规进度遵守 task.md 只追加规则。范围明确排除 task.md 时，用本次授权报告留证。
+- 命令、实测和真机结果分别标注 PASSED、FAILED 或 NOT_RUN。
 
-## 12. V5.1 当前授权覆盖（2026-10-27）
+## 10. 复核索引
 
-用户本轮授权独立 AI 本地预训练提示分割与技术实验，取代第1节历史V4范围及旧AI V7规划；只做到V5.1，不做小程序/人体配准/V5.2。为遵守用户要求的环境隔离，第8.2节在本模块例外：依赖固定于ai/requirements.txt并安装到ai/.venv，后端环境和pyproject不改；第4.5节的合成测试许可扩展到明确标记synthetic的ai/tests与ai/experiments。照片坐标使用photo_oriented_*类型，不冒充第5节的人体坐标。其他隐私、医学真实性和Git约束继续有效。
-
-## 13. V5.2 当前授权覆盖（2026-10-27）
-
-用户已授权 V5.2：小程序照片上传、框/点提示、真实 MobileSAM 候选与人工确认，以及独立临时后端接口。取代第12节的“仅V5.1”边界；继续复用 ai/.venv 和既有权重，后端仅增加可选 ai-service 依赖，不把 AI 设为核心启动前提。仅开发工具与 development/test 后端开启；暂不接受真实患者数据。照片坐标仍为 photo_oriented_normalized_v1，禁止进入人体匹配。V5.3～V5.5 未授权。
+- [全仓架构地图](docs/repo_architecture_map.md)
+- [隐私、安全与稳定性体检](docs/security_and_stability_audit.md)
+- [临床工作流审计](docs/clinical_workflow_audit_v21.md)
+- [API 合同](docs/api.md)
+- [图谱规范](docs/atlas-spec.md)
+- [隐私约束](docs/privacy.md)
+- [历史进度与已验证范围](task.md)

@@ -12,6 +12,7 @@ import {canPlaceAI} from "../../../../config/ai";
 import {canMatchReference} from "../../../../config/development";
 import {canUseDeveloperTools} from "../../../../config/environment";
 import {retainPlacementView} from "../../state/placement-navigation";
+import {clearCrossViewGuide,getCrossViewGuide,HeightReferenceBand} from "../../../../utils/cross-view-reference";
 
 type SliderKind="scale"|"angle";
 type OverlayState="ready"|"waiting"|"error";
@@ -52,7 +53,7 @@ const lives=new WeakMap<object,Life>();
 Page({
  data:{draftId:"",context:"",view:"front" as BodyView,zoomRegion:"",regionId:null as string|null,focusBounds:null as NormalizedRect|null,layoutRevision:0,interactionKey:"",
   viewport:null as ViewportTransform|null,preparedReady:false,transform:null as PlacementTransform|null,
-  layer:null as AnnotationLayer|null,scalePercent:100,angle:0,confirmed:false,editingSaved:false,calculating:false,dragging:false,valid:false,needsClip:false,error:"",message:"",dialog:false,opening:false,overlayReady:false,
+  layer:null as AnnotationLayer|null,referenceBands:[] as HeightReferenceBand[],scalePercent:100,angle:0,confirmed:false,editingSaved:false,calculating:false,dragging:false,valid:false,needsClip:false,error:"",message:"",dialog:false,opening:false,overlayReady:false,
   initialReady:false,overlayWaiting:false,overlayFault:false,bodyFallbackVisible:false,bodyImagePath:"",bodyImageStyle:"",revision:0},
  onLoad(query:Record<string,string>){
   if(!canPlaceAI()){this.setData({error:"当前版本暂未开放图片轮廓放置，请返回手动标注"});return;}
@@ -92,8 +93,10 @@ Page({
   const completed=s.ok?s.session.views[d.view].completed.filter(p=>d.phase!=="adjusting"||p.id!==d.editTarget?.id):[];
   const layer:AnnotationLayer|null=s.ok?{...sessionToken(s.session),view:d.view,completed,
    draft:null,selectedId:s.session.views[d.view].selectedId}:null;
+  const guide=getCrossViewGuide(d.token.sessionId,d.view);
+  const referenceBands=guide?guide.bands:[];
   const common={view:d.view,regionId:d.regionId,context:`${d.view==="front"?"正面":"背面"} · ${region?`${region.name}（初始提示）`:"自由放置"}`,
-   transform:d.transform,scalePercent:Math.round(d.transform.scale*100),angle:d.transform.rotationDegrees,
+   transform:d.transform,referenceBands,scalePercent:Math.round(d.transform.scale*100),angle:d.transform.rotationDegrees,
    confirmed:d.phase==="confirmed",valid:d.validation.ok,needsClip:d.validation.code==="OUTSIDE_BODY",
    error:"",message:d.clip?`已使用有效人体交集，越界部分 ${(d.clip.outsideAreaRatio*100).toFixed(1)}%`:(d.validation.message||""),
    revision:d.revision,layer,overlayReady:this.data.revision===d.revision?this.data.overlayReady:false,
@@ -240,7 +243,7 @@ onDrag(e:WechatMiniprogram.CustomEvent<{key:string;phase:string;delta:Normalized
  angleChanged(e:WechatMiniprogram.CustomEvent<{value:number}>){this.slider("angle",e.detail.value,true);},
  startSlider(){const life=lives.get(this);if(life)life.cancelledSlider=null;},
  slider(kind:SliderKind,value:number,complete:boolean){const life=lives.get(this);if(!life?.active||this.data.dialog||life.cancelledSlider===kind)return;
-  const r=placementSession.read(life.id,life.owner);if(!r.ok)return;
+  const r=placementSession.read(life.id,life.owner);if(!r.ok){this.setData({message:r.message});return;}
   life.slider=complete?null:kind;
   this.update({...r.draft.transform,...(kind==="scale"?{scale:value/100}:{rotationDegrees:value})},complete);},
  reset(){const life=lives.get(this);if(!life?.active||this.data.confirmed||this.data.dialog)return;
@@ -257,48 +260,54 @@ onDrag(e:WechatMiniprogram.CustomEvent<{key:string;phase:string;delta:Normalized
  },
  switchView(event:WechatMiniprogram.TouchEvent){const value=event.currentTarget.dataset.view;if(value==="front"||value==="back")void this.chooseView(value);},
  async useBodyIntersection(){
-  const life=lives.get(this);if(!life?.active)return false;const r=placementSession.read(life.id,life.owner);if(!r.ok)return false;
+  const life=lives.get(this);if(!life?.active)return false;const r=placementSession.read(life.id,life.owner);if(!r.ok){wx.showToast({title:r.message||"草稿已失效",icon:"none"});this.setData({message:r.message});return false;}
   const d=r.draft,target=d.transform.target;
   const clipped=await intersectLesionWithBody({view:d.view,template_id:target.templateId,template_version:target.templateVersion,
     geometry_id:target.geometryId,region_set_id:target.regionSetId,geometry:d.rawGeometry});
-  if(clipped.status==="outside"||!clipped.geometry){this.setData({message:"标注轮廓完全位于人体外，请移动回有效皮肤范围"});return false;}
+  if(clipped.status==="outside"||!clipped.geometry){const msg="标注轮廓完全位于人体外，请移动回有效皮肤范围";this.setData({message:msg});wx.showToast({title:msg,icon:"none"});return false;}
   if(clipped.status==="inside"){
-   // The client only calls this endpoint after its exact local check reports
-   // an out-of-body result. An "inside" response therefore means the two
-   // boundary checks disagree; never manufacture a tiny clip or save it.
-   this.setData({message:"人体边界检查结果不一致，请重新调整位置后再试"});return false;
+   const msg="人体边界检查结果不一致，请重新调整位置后再试";this.setData({message:msg});wx.showToast({title:msg,icon:"none"});return false;
   }
   const accepted=await new Promise<boolean>(resolve=>wx.showModal({title:"仅保留人体内的范围？",content:`当前范围有 ${(clipped.outside_area_ratio*100).toFixed(1)}% 位于人体外。确认后将保留人体内的标注范围，原始调整参数仍可继续修改。`,cancelText:"继续调整",confirmText:"保留人体内",success:value=>resolve(value.confirm),fail:()=>resolve(false)}));
   if(!accepted)return false;
   const applied=placementSession.applyBodyIntersection(life.id,life.owner,clipped.geometry,clipped.outside_area_ratio);
-  if(!applied.ok){this.setData({message:applied.message});return false;}return true;
+  if(!applied.ok){this.setData({message:applied.message});wx.showToast({title:applied.message,icon:"none"});return false;}return true;
  },
  async confirmPosition(){const life=lives.get(this);if(!life?.active||this.data.dialog||this.data.dragging||this.data.calculating||this.data.opening||this.data.error)return;
   if(!this.data.confirmed&&((!this.data.valid&&!this.data.needsClip)||!this.data.viewport||!this.data.overlayReady))return;
-  const sequence=++life.sequence;this.setData({calculating:true,message:""});
-  if(!this.data.confirmed&&this.data.needsClip){
-   try{if(!await this.useBodyIntersection()){this.setData({calculating:false});return;}}
-   catch(e){this.setData({calculating:false,message:(e as Error).message||"人体交集检查失败，标注已保留"});return;}
-   this.finishAdjustment();this.syncDraft();
+  this.setData({calculating:true,message:""});
+  let shouldOpen=false;
+  try{
+   if(!this.data.confirmed&&this.data.needsClip){
+    const ok=await this.useBodyIntersection();
+    if(!ok)return;
+    this.finishAdjustment();this.syncDraft();
+   }
+   // Commit is atomic/idempotent. A retry reads the saved body annotation, never inserts again.
+   const r=this.data.confirmed?placementSession.read(life.id,life.owner):placementSession.confirm(life.id,life.owner);
+   if(!r.ok){this.setData({message:r.message,valid:false});wx.showToast({title:r.message,icon:"none"});return;}
+   clearCrossViewGuide(r.draft.view);
+   matchingSession.refresh();this.syncDraft();
+   const s=annotationSession.read(r.draft.token.sessionId);
+   if(!s.ok){this.setData({message:s.message});wx.showToast({title:s.message,icon:"none"});return;}
+   const focused=annotationSession.dispatch(sessionToken(s.session),{type:"focus",regionId:this.data.zoomRegion||null});
+   const review=focused.ok&&focused.session.phase!=="review"?annotationSession.dispatch(sessionToken(focused.session),{type:"review"}):focused;
+   if(!review.ok){this.setData({message:review.message});wx.showToast({title:review.message,icon:"none"});return;}
+   if(!canMatchReference()){this.setData({message:"位置已保存，当前环境未开启参考图谱计算"});return;}
+   if(matchingSession.refresh().status!=="ready")await matchingSession.calculate();
+   if(lives.get(this)!==life||!life.active)return;
+   const matched=matchingSession.refresh();
+   if(matched.status!=="ready"||!matched.response){const msg=matched.message||"计算未完成，已保存范围保留，可重试";this.setData({message:msg});wx.showToast({title:msg,icon:"none"});return;}
+   if(this.data.viewport)retainPlacementView({sessionId:s.session.sessionId,requestId:matched.response.request_id,
+    view:this.data.view,viewport:this.data.viewport,regionId:this.data.zoomRegion});
+   shouldOpen=true;
+  }catch(e){
+   const msg=(e as Error)?.message||"确认位置失败，请重试；已有标注已保留";
+   if(lives.get(this)===life&&life.active){this.setData({message:msg});wx.showToast({title:msg,icon:"none"});}
+  }finally{
+   if(lives.get(this)===life&&life.active)this.setData({calculating:false});
   }
-  // Commit is atomic/idempotent. A retry reads the saved body annotation, never inserts again.
-  const r=this.data.confirmed?placementSession.read(life.id,life.owner):placementSession.confirm(life.id,life.owner);
-  if(!r.ok){this.setData({calculating:false,message:r.message,valid:false});return;}
-  matchingSession.refresh();this.syncDraft();
-  const s=annotationSession.read(r.draft.token.sessionId);
-  if(!s.ok){this.setData({calculating:false,message:s.message});return;}
-  const focused=annotationSession.dispatch(sessionToken(s.session),{type:"focus",regionId:this.data.zoomRegion||null});
-  const review=focused.ok&&focused.session.phase!=="review"?annotationSession.dispatch(sessionToken(focused.session),{type:"review"}):focused;
-  if(!review.ok){this.setData({calculating:false,message:review.message});return;}
-  if(!canMatchReference()){this.setData({calculating:false,message:"位置已保存，当前环境未开启参考图谱计算"});return;}
-  if(matchingSession.refresh().status!=="ready")await matchingSession.calculate();
-  if(lives.get(this)!==life||!life.active||life.sequence!==sequence)return;
-  this.setData({calculating:false});
-  const matched=matchingSession.refresh();
-  if(matched.status!=="ready"||!matched.response){this.setData({message:matched.message||"计算未完成，已保存范围保留，可重试"});return;}
-  if(this.data.viewport)retainPlacementView({sessionId:s.session.sessionId,requestId:matched.response.request_id,
-   view:this.data.view,viewport:this.data.viewport,regionId:this.data.zoomRegion});
-  this.openAnnotations(true);
+  if(shouldOpen)this.openAnnotations(true);
  },
  viewAnnotations(){this.openAnnotations(false);},
  openAnnotations(result:boolean){const life=lives.get(this);if(!life?.active||!this.data.confirmed||this.data.opening||this.data.calculating)return;
@@ -307,7 +316,10 @@ onDrag(e:WechatMiniprogram.CustomEvent<{key:string;phase:string;delta:Normalized
   const fallback=()=>wx.redirectTo({url:`/packages/clinical/pages/annotate/annotate?sessionId=${encodeURIComponent(r.draft.token.sessionId)}${result?"&result=1":""}`,
    fail:()=>{if(lives.get(this)===life&&life.active)this.setData({opening:false,message:"标注页面未能打开，已保存范围仍保留"});}});
   const pages=typeof getCurrentPages==="function"?getCurrentPages():[];
-  if(result&&pages[pages.length-2]?.route==="packages/clinical/pages/annotate/annotate")wx.navigateBack({fail:fallback});else fallback();
+  const norm=(route?:string)=>(route||"").replace(/^\//,"");
+  if(result&&norm(pages[pages.length-2]?.route)==="packages/clinical/pages/annotate/annotate")wx.navigateBack({delta:1,fail:fallback});
+  else if(result&&norm(pages[pages.length-3]?.route)==="packages/clinical/pages/annotate/annotate")wx.navigateBack({delta:2,fail:fallback});
+  else fallback();
  },
  backPhoto(){const life=lives.get(this);if(!life?.active||this.data.dialog)return;
   this.finishAdjustment();

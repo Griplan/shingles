@@ -43,6 +43,7 @@
             draft-id="{{draftId}}"
             transform="{{transform}}"
             viewport="{{viewport}}"
+            reference-bands="{{referenceBands}}"
             revision="{{revision}}"
             layout-revision="{{layoutRevision}}"
             interaction-key="{{interactionKey}}"

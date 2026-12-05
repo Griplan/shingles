@@ -14,7 +14,7 @@ const timers=new WeakMap<object,ReturnType<typeof setInterval>>();
 const privacy="经您同意后，照片会发送至项目后端，仅用于本次自动化图像分割以提取目标轮廓，不用于模型训练。确认轮廓并建立可独立放置的草稿后立即请求删除照片会话，取消或返回也会请求删除。当前在线测试服务按空闲期限定期回收（部署更新后为连续闲置 5 分钟），处理中不会按闲置清理。仅可使用公开授权或合成测试图片，请勿上传真实患者照片。";
 const photoPrivacy=()=>controlledServerActive()?"当前使用本机受控开发服务，仅可使用公开或合成测试图片。"+privacy:privacy;
 Page({
- data:{preparing:false,preparationError:"",noUsableContourMessage:NO_USABLE_CONTOUR_MESSAGE,available:false,context:"",photo:"",photoWidth:0,photoHeight:0,mask:"",mode:"box",phase:"empty",error:"",cleanupWarning:"",
+ data:{preparing:false,preparationError:"",noUsableContourMessage:NO_USABLE_CONTOUR_MESSAGE,available:false,context:"",supplementHint:"",photo:"",photoWidth:0,photoHeight:0,mask:"",mode:"box",phase:"empty",error:"",cleanupWarning:"",
   points:[] as PhotoPoint[],box:null as PhotoBox|null,additionalBoxes:[] as PhotoBox[],warnings:[] as string[],
   editingMask:false,brushRadius:.02,brushSize:20,canUndoBrush:false,pendingBrush:false,addingRegion:false,strategy:"context_crop",
   canConfirm:false,renderReady:false,canUndo:false,layoutRevision:0,hasPrompt:false,
@@ -23,7 +23,9 @@ Page({
   prunePhotoPreparationCache();
   const view:BodyView=query.view==="back"?"back":"front";
   const region=getBodyRegion(view,query.region);
-  this.setData({available:canUseAI(),context:view==="front"?"正面":"背面"});
+  const supplement=query.supplement==="1";
+  const viewLabel=view==="front"?"正面":"背面";
+  this.setData({available:canUseAI(),context:`${viewLabel}${supplement?" · 补充标注":""}`,supplementHint:supplement?`正在补充${viewLabel}标注`:''});
   contexts.set(this,{view,initialRegionHint:region?.id||null});
   flows.set(this,new AIPhotoFlow(aiTransport,()=>this.syncFlow()));
 

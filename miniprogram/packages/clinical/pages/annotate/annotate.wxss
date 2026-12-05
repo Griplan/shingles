@@ -642,6 +642,194 @@ page {
   text-align: center;
 }
 
+/* 入口 1：单面已标时的轻量浅蓝接力提示条 */
+.relay-banner {
+  height: 38px;
+  padding: 0 10px 0 12px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: #F0F6FF;
+  border: 1px solid #D6E4FF;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.relay-text {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: #1E3A8A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.relay-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  line-height: 24px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 1px solid #BFDBFE;
+  color: #165DFF;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 入口 2：切换到空面时的友好空态引导卡 */
+.empty-view-card {
+  padding: 12px;
+  border-radius: 8px;
+  background: #F8FAFC;
+  border: 1px solid #E5E9F0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.empty-view-actions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.empty-view-btn {
+  flex: 1 1 0;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* 新流程阶段 1 & 2：高度参考线确认与标注方式选择面板 */
+.guide-panel {
+  flex: 1 1 auto;
+  padding: 14px 16px 10px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guide-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guide-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+  color: var(--ui-text-1);
+}
+
+.guide-desc {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-2);
+}
+
+.guide-nudge-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-nudge-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  line-height: 30px;
+  text-align: center;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #1E293B;
+  font-size: 12px;
+  font-weight: 500;
+  box-sizing: border-box;
+}
+
+.guide-nudge-btn.is-muted {
+  background: #F8FAFC;
+  color: #64748B;
+}
+
+.guide-choice-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-choice-card {
+  width: 100%;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #E5E9F0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.guide-choice-card.is-primary {
+  background: #F5F9FF;
+  border-color: #BFDBFE;
+}
+
+.guide-choice-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guide-choice-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: #111827;
+}
+
+.guide-choice-card.is-primary .guide-choice-title {
+  color: #165DFF;
+}
+
+.guide-choice-sub {
+  font-size: 11px;
+  line-height: 16px;
+  color: #64748B;
+}
+
+.guide-choice-arrow {
+  flex: 0 0 auto;
+  font-size: 18px;
+  line-height: 1;
+  color: #94A3B8;
+}
+
+.guide-choice-card.is-primary .guide-choice-arrow {
+  color: #165DFF;
+}
+
 .empty-title {
   font-size: 13px;
   font-weight: 600;

@@ -21,7 +21,7 @@
         <view class="stage-switch-row">
           <view class="ui-segmented view-segmented">
             <view
-              class="ui-segmented-item view-tab {{view === 'front' ? 'is-active' : ''}} {{(dialogOpen || infoOpen) ? 'is-disabled' : ''}}"
+              class="ui-segmented-item view-tab {{view === 'front' ? 'is-active' : ''}} {{(dialogOpen || infoOpen || guideConfirmMode) ? 'is-disabled' : ''}}"
               hover-class="ui-hover-subtle"
               aria-role="button"
               data-view="front"
@@ -29,7 +29,7 @@
               aria-pressed="{{view === 'front'}}"
             >正面 · <text class="ui-num">{{frontCount}}</text></view>
             <view
-              class="ui-segmented-item view-tab {{view === 'back' ? 'is-active' : ''}} {{(dialogOpen || infoOpen) ? 'is-disabled' : ''}}"
+              class="ui-segmented-item view-tab {{view === 'back' ? 'is-active' : ''}} {{(dialogOpen || infoOpen || guideConfirmMode) ? 'is-disabled' : ''}}"
               hover-class="ui-hover-subtle"
               aria-role="button"
               data-view="back"
@@ -39,10 +39,10 @@
           </view>
         </view>
 
-        <!-- 中部视口：手机结果态启用三栏（左轨道 + 中间人体 + 右轨道）；宽屏与圈选态仅展示中间人体 -->
-        <view class="stage-canvas-frame {{(resultMode && candidates.length) ? 'has-rails' : ''}}">
+        <!-- 中部视口：手机结果态启用三栏（左轨道 + 中间人体 + 右轨道）；宽屏、引导确认态与圈选态仅展示中间人体 -->
+        <view class="stage-canvas-frame {{(resultMode && !guideConfirmMode && candidates.length) ? 'has-rails' : ''}}">
           <!-- 手机端左轨道（人体右侧皮节，宽屏自动隐藏） -->
-          <view wx:if="{{resultMode && candidates.length}}" class="rail rail-left">
+          <view wx:if="{{resultMode && !guideConfirmMode && candidates.length}}" class="rail rail-left">
             <view class="rail-title">{{view === 'front' ? '人体右侧' : '人体左侧'}}</view>
             <scroll-view class="rail-scroll" scroll-y enhanced show-scrollbar="{{false}}">
               <view class="rail-list">
@@ -79,6 +79,7 @@
               camera-enabled="{{true}}"
               annotation="{{layer}}"
               atlas="{{atlas}}"
+              reference-bands="{{referenceBands}}"
               debug-enabled="{{debugEnabled}}"
               interaction-blocked="{{dialogOpen || infoOpen}}"
               touch-disabled="{{preparingView}}"
@@ -96,7 +97,7 @@
           </view>
 
           <!-- 手机端右轨道（人体左侧皮节，宽屏自动隐藏） -->
-          <view wx:if="{{resultMode && candidates.length}}" class="rail rail-right">
+          <view wx:if="{{resultMode && !guideConfirmMode && candidates.length}}" class="rail rail-right">
             <view class="rail-title">{{view === 'front' ? '人体左侧' : '人体右侧'}}</view>
             <scroll-view class="rail-scroll" scroll-y enhanced show-scrollbar="{{false}}">
               <view class="rail-list">
@@ -133,12 +134,62 @@
               <text class="legend-text">参考区域</text>
             </view>
           </view>
-          <text class="stage-status-text" aria-live="polite">{{preparingView ? '正在准备另一面…' : loading ? '正在计算参考区域…' : debugEnabled ? '坐标调试中' : resultMode ? selected ? '再次点击标签返回全部' : '点击两侧标签可单独查看' : phase === 'review' ? '标注已确认' : mode === 'draw' ? '轻触取点 · 双指可缩放' : '可新增范围或完成标注'}}</text>
+          <text class="stage-status-text" aria-live="polite">{{preparingView ? '正在准备另一面…' : guideConfirmMode ? '蓝色区域为' + guideSourceLabel + '皮疹高度参考' : loading ? '正在计算参考区域…' : debugEnabled ? '坐标调试中' : resultMode ? selected ? '再次点击标签返回全部' : '点击两侧标签可单独查看' : phase === 'review' ? '标注已确认' : mode === 'draw' ? '轻触取点 · 双指可缩放' : '可新增范围或完成标注'}}</text>
         </view>
       </view>
 
       <!-- 右侧(宽屏48% 完整表格) / 下方(手机端极简紧凑收口) -->
       <view class="inspector-panel">
+        <!-- 新流程阶段 1 & 阶段 2：跨面高度引导线确认 / 选择标注方式专属面板 -->
+        <block wx:if="{{guideConfirmMode}}">
+          <view wx:if="{{guideStep === 'confirm'}}" class="guide-panel">
+            <view class="guide-head">
+              <text class="guide-title">确认{{guideTargetLabel}}高度参考线</text>
+              <text class="guide-desc">蓝色区域为{{guideSourceLabel}}已标注皮疹的对应高度，方便对齐前后位置</text>
+            </view>
+            <view class="guide-nudge-row">
+              <view class="guide-nudge-btn" hover-class="ui-hover-secondary" aria-role="button" bindtap="nudgeGuideUp">上移一点</view>
+              <view class="guide-nudge-btn {{guideOffsetY === 0 ? 'is-muted' : ''}}" hover-class="ui-hover-secondary" aria-role="button" bindtap="resetGuideOffset">自动高度</view>
+              <view class="guide-nudge-btn" hover-class="ui-hover-secondary" aria-role="button" bindtap="nudgeGuideDown">下移一点</view>
+            </view>
+          </view>
+
+          <view wx:else class="guide-panel">
+            <view class="guide-head">
+              <text class="guide-title">选择{{guideTargetLabel}}标注方式</text>
+              <text class="guide-desc">蓝色参考线已锁定，{{guideSourceLabel}}原有标注将完整保留</text>
+            </view>
+            <view class="guide-choice-list">
+              <view class="guide-choice-card" hover-class="ui-hover-secondary" aria-role="button" bindtap="chooseGuideManual">
+                <view class="guide-choice-main">
+                  <text class="guide-choice-title">手动标注</text>
+                  <text class="guide-choice-sub">对照蓝色参考线，在{{guideTargetLabel}}人体图上逐点圈选</text>
+                </view>
+                <text class="guide-choice-arrow">›</text>
+              </view>
+              <view wx:if="{{aiAllowed}}" class="guide-choice-card is-primary" hover-class="ui-hover-secondary" aria-role="button" bindtap="chooseGuideAI">
+                <view class="guide-choice-main">
+                  <text class="guide-choice-title">AI 上传图片</text>
+                  <text class="guide-choice-sub">拍照或从相册上传{{guideTargetLabel}}患处照片，自动提取后对齐放置</text>
+                </view>
+                <text class="guide-choice-arrow">›</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="ui-sticky-footer annotate-footer">
+            <view wx:if="{{guideStep === 'confirm'}}" class="footer-row is-two">
+              <button class="ui-btn ui-btn-secondary btn-two-left" hover-class="ui-hover-secondary" bindtap="cancelGuideConfirm">取消</button>
+              <button class="ui-btn ui-btn-primary btn-two-right" hover-class="ui-hover-primary" bindtap="confirmGuideHeight">确认引导线高度</button>
+            </view>
+            <view wx:else class="footer-row is-two">
+              <button class="ui-btn ui-btn-secondary btn-two-left" hover-class="ui-hover-secondary" bindtap="backToGuideConfirm">返回上一步</button>
+              <button class="ui-btn ui-btn-secondary btn-two-right" hover-class="ui-hover-secondary" bindtap="cancelGuideConfirm">取消</button>
+            </view>
+          </view>
+        </block>
+
+        <block wx:else>
         <!-- 1. 顶部固定区 -->
         <view class="inspector-top">
           <!-- 结果态：多标注筛选条（2~4项等宽分段条；超过4项自动换行胶囊组） -->
@@ -241,6 +292,12 @@
             </view>
           </view>
 
+          <!-- 入口 1：单面已标时的轻量接力提示条（不占底栏，两面均已标时自动隐藏） -->
+          <view wx:if="{{showRelayBanner}}" class="relay-banner">
+            <text class="relay-text">皮疹延伸至{{oppositeViewLabel}}？</text>
+            <view class="relay-btn" hover-class="ui-hover-secondary" aria-role="button" bindtap="openSupplementSheet">补充{{oppositeViewLabel}}标注</view>
+          </view>
+
           <!-- 结果态：选中单个皮节时的快捷工具条（放大区域 ↔ 回到全身 双向切换） -->
           <view wx:if="{{resultMode && selected}}" class="selected-bar">
             <text class="selected-bar-text ui-num">{{selectedName}} · {{selectedRatio}}</text>
@@ -250,10 +307,17 @@
             </view>
           </view>
 
-          <!-- 异常提示与空结果（手机端紧凑展示在底栏上方） -->
+          <!-- 异常提示与空面/空结果（手机端紧凑展示在底栏上方） -->
           <view wx:if="{{renderError}}" class="alert-box phone-inline-alert" role="alert">画布显示失败，请点画布内的重试。结果尚未完整显示。</view>
           <view wx:if="{{message || matchMessage}}" class="alert-box phone-inline-alert" role="alert">{{message || matchMessage}}</view>
-          <view wx:if="{{resultMode && matchStatus === 'ready' && !candidates.length}}" class="empty-card phone-inline-alert">
+          <!-- 入口 2（手机端）：切换到空面时的友好空态引导 -->
+          <view wx:if="{{resultMode && completedCount === 0}}" class="empty-view-card phone-inline-alert">
+            <text class="empty-title">{{viewLabel}}暂无标注记录</text>
+            <view class="empty-view-actions">
+              <button class="ui-btn ui-btn-secondary empty-view-btn" hover-class="ui-hover-secondary" bindtap="openCurrentViewGuide" disabled="{{loading || openingPlacement || dialogOpen || infoOpen}}">补充{{viewLabel}}标注</button>
+            </view>
+          </view>
+          <view wx:elif="{{resultMode && matchStatus === 'ready' && !candidates.length}}" class="empty-card phone-inline-alert">
             <text class="empty-title">暂无匹配结果</text>
             <text class="empty-desc">当前参考图谱没有匹配到这片标注。</text>
           </view>
@@ -289,7 +353,15 @@
             <view wx:if="{{renderError}}" class="alert-box" role="alert">画布显示失败，请点画布内的重试。结果尚未完整显示。</view>
             <view wx:if="{{message || matchMessage}}" class="alert-box" role="alert">{{message || matchMessage}}</view>
 
-            <view wx:if="{{matchStatus === 'ready' && !candidates.length}}" class="empty-card">
+            <!-- 入口 2（宽屏端）：切换到空面时的友好空态引导 -->
+            <view wx:if="{{completedCount === 0}}" class="empty-view-card">
+              <text class="empty-title">{{viewLabel}}暂无标注记录</text>
+              <text class="empty-desc">可先对齐对侧高度参考线，再补充当前面标注，系统将自动合并统计。</text>
+              <view class="empty-view-actions">
+                <button class="ui-btn ui-btn-secondary empty-view-btn" hover-class="ui-hover-secondary" bindtap="openCurrentViewGuide" disabled="{{loading || openingPlacement || dialogOpen || infoOpen}}">补充{{viewLabel}}标注</button>
+              </view>
+            </view>
+            <view wx:elif="{{matchStatus === 'ready' && !candidates.length}}" class="empty-card">
               <text class="empty-title">暂无匹配结果</text>
               <text class="empty-desc">当前参考图谱没有匹配到这片标注。</text>
             </view>
@@ -398,6 +470,7 @@
 
           <view class="reference-note">{{hasAIPlacement ? '图片轮廓经人工确认位置。参考结果不用于诊断。' : '参考结果不用于诊断。'}}</view>
         </view>
+        </block>
       </view>
     </view>
   </block>

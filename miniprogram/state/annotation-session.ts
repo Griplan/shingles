@@ -7,6 +7,7 @@ import type { ConfirmedPhoto } from "../types/ai";
 import type { BodyMultiPolygon, PlacementTransform, PreparedPhotoGeometry } from "../types/placement";
 import { preparedPhotoMatchesSource, preparePhotoGeometry, transformPhotoPolygonToBody,
   validatePlacementGeometry, validateTransformedPlacementGeometry } from "../utils/placement-geometry";
+import { clearCrossViewGuide } from "../utils/cross-view-reference";
 
 export const MAX_REGIONS_PER_VIEW=20;
 export type SessionResult={readonly ok:true;readonly session:AnnotationSession} | {readonly ok:false;readonly message:string};
@@ -222,7 +223,7 @@ export class AnnotationSessionStore {
     this.active=freeze({...s,currentView:nextView,phase,revision:s.revision+1,views});
     return {ok:true,session:this.active};
   }
-  reset():void { this.active=null; }
+  reset():void { this.active=null; clearCrossViewGuide(); }
 }
 
 /** 内存唯一权威；不使用storage/网络，也不依赖onUnload保存。 */

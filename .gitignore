@@ -33,6 +33,16 @@ project.private.config.json
 .DS_Store
 
 # Sensitive medical data must stay outside the repository
+/.ai_handoff/
+/tools/annotation_workspace/
+/models/mobilesam/
+**/clinical_raw/
+**/raw_input/
+**/clinical_dataset/
+**/clinical_masks/
+**/clinical_exports/
+**/patient_exports/
+**/compare_vis/
 data/private/
 data/patients/
 data/uploads/
@@ -52,8 +62,16 @@ ai/models/*
 ai/experiments/outputs/
 ai/experiments/inputs/
 experiments/sam_benchmark/
+/experiments/mobilesam_lora/runs/
+/experiments/mobilesam_lora/outputs/
+/experiments/mobilesam_lora/model_registry/
+/experiments/mobilesam_lora/fixed_test_patients_seed.json
+/experiments/mobilesam_lora/diagnostics/
 
 # Runtime files (reviewed validation evidence is kept as .txt)
+/runtime/
+/logs/
+*.log.*
 *.log
 *.pid
 coverage.xml

@@ -58,6 +58,7 @@
     <view class="ai-inspector">
       <!-- 空态上传操作区：手机端贴合内容零留白 -->
       <view wx:if="{{!photo}}" class="empty-inspector-body">
+        <view wx:if="{{supplementHint}}" class="supplement-badge">{{supplementHint}}</view>
         <view wx:if="{{!available}}" class="ai-notice">当前仅开放测试图片体验，可返回手动标注。</view>
         <view class="empty-wide-header">
           <view class="empty-section-title">选择照片来源</view>
@@ -80,6 +81,7 @@
             bindtap="pickPhoto"
           >拍照</button>
         </view>
+        <text class="cross-view-tip">皮疹横跨前后时，建议正面、背面各拍一张，分别框选当前面可见范围</text>
         <view wx:if="{{preparationError}}" class="ai-warning" aria-live="polite">{{preparationError}}</view>
         <view wx:if="{{error && error !== noUsableContourMessage}}" class="ai-warning">{{error}}</view>
         <view wx:if="{{cleanupWarning}}" class="ai-warning">{{cleanupWarning}}</view>

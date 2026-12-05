@@ -12,6 +12,7 @@ import { OverlayTransition, FrameClock } from "../../utils/overlay-transition";
 import { EXPERIENCE } from "../../config/experience";
 import { canUseDeveloperTools } from "../../config/environment";
 import { canvasBackingSize, windowPixelRatio } from "../../utils/canvas-size";
+import { HeightReferenceBand } from "../../utils/cross-view-reference";
 interface ImageEntry { image:WechatMiniprogram.Image;ready:boolean;failed:boolean;promise:Promise<boolean>;resolve:(ready:boolean)=>void }
 interface CanvasMeasurement { node?:WechatMiniprogram.Canvas;width:number;height:number }
 interface ShellMeasurement { width:number;height:number }
@@ -56,13 +57,14 @@ Component({
   debugEnabled:{type:Boolean,value:false},interactionBlocked:{type:Boolean,value:false},touchDisabled:{type:Boolean,value:false},
   layoutRevision:{type:Number,value:0},interactionMode:{type:String,value:"select"},cameraEnabled:{type:Boolean,value:false},
   annotation:{type:null,value:null as AnnotationLayer|null},atlas:{type:null,value:null as AtlasLayer|null},
+  referenceBands:{type:Array,value:[] as HeightReferenceBand[]},
   focusBounds:{type:null,value:null as NormalizedRect|null},motionEnabled:{type:Boolean,value:false},
   retainedViewport:{type:null,value:null as ViewportTransform|null},
   overlayKey:{type:String,value:""},sceneId:{type:Number,value:0},
  },
  data:{loading:true,error:"",fallbackVisible:false,fallbackSrc:"",fallbackStyle:""},
  observers:{
-  "view,selectedRegion,zoomRegion,debugEnabled,interactionBlocked,touchDisabled,layoutRevision,interactionMode,cameraEnabled,annotation,atlas,focusBounds,retainedViewport,motionEnabled,overlayKey,sceneId"(){
+  "view,selectedRegion,zoomRegion,debugEnabled,interactionBlocked,touchDisabled,layoutRevision,interactionMode,cameraEnabled,annotation,atlas,referenceBands,focusBounds,retainedViewport,motionEnabled,overlayKey,sceneId"(){
    const state=runtimes.get(this);if(!state)return;
    const cameraKey=JSON.stringify([this.properties.view,this.properties.zoomRegion,this.properties.focusBounds,
      this.properties.retainedViewport,this.properties.layoutRevision,this.properties.cameraEnabled]);
@@ -283,7 +285,8 @@ Component({
     if(!valid())return;try{const drawStart=Date.now();ctx.setTransform(dpr,0,0,dpr,0,0);
     const layer=displayLayer?{...displayLayer,regions:[...s.displayRegions.values()]}:null;
     const markerCanvas=drawBody(ctx,viewport,model,model.regions.find(r=>r.id===this.properties.selectedRegion),
-     this.properties.debugEnabled?s.point:null,entry?.ready?entry.image:null,annotation,layer,opacity);
+     this.properties.debugEnabled?s.point:null,entry?.ready?entry.image:null,annotation,layer,opacity,
+     this.properties.referenceBands as HeightReferenceBand[]);
     s.frames++;s.painted=true;
     if(firstVisibleOverlayFrameMs===null && (atlas?.regions||[]).some(r=>(opacity.get(r.id)||0)>0))firstVisibleOverlayFrameMs=Date.now()-s.queuedAt;
     if(this.data.loading || this.data.error || this.data.fallbackVisible)this.setData({loading:false,error:"",fallbackVisible:false});

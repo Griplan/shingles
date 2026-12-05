@@ -4,6 +4,7 @@ import { AnnotationLayer } from "../../types/annotation";
 import { drawLesions } from "./lesion-render";
 import { AtlasLayer } from "../../types/atlas";
 import { drawAtlas } from "./atlas-render";
+import { drawHeightReferenceBands, HeightReferenceBand } from "../../utils/cross-view-reference";
 
 export type BodyContext = WechatMiniprogram.CanvasRenderingContext.CanvasRenderingContext2D;
 function trace(ctx: BodyContext, commands: readonly PathCommand[]): void {
@@ -27,6 +28,7 @@ export function drawBody(
   annotation: AnnotationLayer | null = null,
   atlas: AtlasLayer | null = null,
   atlasOpacity?: ReadonlyMap<string,number>,
+  referenceBands?: readonly HeightReferenceBand[] | null,
 ): CanvasPoint | null {
   const {visual,view}=model;
   ctx.clearRect(0, 0, viewport.viewportWidth, viewport.viewportHeight);
@@ -75,6 +77,7 @@ export function drawBody(
       visual.details.forEach((commands) => { trace(ctx, commands); ctx.stroke(); });
     } finally { ctx.restore(); }
   } finally { ctx.restore(); }
+  drawHeightReferenceBands(ctx,viewport,model,referenceBands);
   drawAtlas(ctx,viewport,model,atlas,atlasOpacity);
   drawLesions(ctx,viewport,model,annotation);
   // 此处已恢复到CSS坐标，十字保持7 CSS px，不随放大变粗/变大。

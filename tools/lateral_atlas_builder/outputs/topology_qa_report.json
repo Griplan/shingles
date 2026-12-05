@@ -1,0 +1,619 @@
+{
+  "status": "passed",
+  "presentation_checks": {
+    "v2_anchor_audit_sha256": "5476dbef5daf997d2255b5c2d623441590e937140ab97fa9845e243180604c89",
+    "identical_v2_seam_y_pairs": 14,
+    "display_only_marks_per_view": 6,
+    "mirrored_guides": true,
+    "svg_shell_matches_body": true,
+    "backend_outputs_identical_without_guides": true,
+    "contour_refinements": {
+      "upper_chest_outward": true,
+      "waist_back_x_change": -0.05900260387532,
+      "lower_abdomen_front_x_change": -0.04768970485820001,
+      "l2_endpoint_turns_degrees": [
+        2.8994173766850833,
+        1.6662448493493227
+      ]
+    }
+  },
+  "anatomy_model_checks": {
+    "seam_count": 14,
+    "reverse_slope_count": 0,
+    "all_sampled_seams_monotone": true,
+    "min_delta_y": 0.006000000000000005,
+    "max_delta_y": 0.03500000000000003,
+    "posterior_to_anterior_chord_angles_degrees": [
+      4.7284576481749845,
+      4.8601782710193735,
+      5.640390678165097,
+      6.272506211125442,
+      7.0252440105485725,
+      8.669002892009603,
+      10.518743750930097,
+      12.453937303601627,
+      14.236126992193118,
+      15.85541616616895,
+      17.347688107105853,
+      18.544446068195167,
+      18.71446048412998,
+      20.7957976913044
+    ],
+    "largest_adjacent_angle_change_degrees": 2.081337207174421,
+    "width_ratio_limits": [
+      0.45,
+      1.6
+    ],
+    "observed_width_ratios": {
+      "back": [
+        0.6857848704979728,
+        1.4820533609261115
+      ],
+      "front": [
+        0.6489536813247925,
+        1.3348588277895517
+      ]
+    },
+    "anterior_proxy_fit_errors": {
+      "nipple_line": 2.7755575615628914e-16,
+      "xiphoid_level": 1.1102230246251565e-16,
+      "umbilicus_level": 0.0,
+      "t12_l1_transition": 5.551115123125783e-17
+    },
+    "bands": {
+      "T2": {
+        "back": [
+          0.2515634511858987,
+          0.2635695404570558
+        ],
+        "front": [
+          0.2575634511858987,
+          0.27037239985706224
+        ],
+        "delta_front_minus_back": 0.006401429700003236,
+        "endpoint_delta_front_minus_back": [
+          0.006,
+          0.006802859400006472
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 0.6857848704979728,
+          "front": 0.6489536813247925
+        }
+      },
+      "T3": {
+        "back": [
+          0.2635695404570558,
+          0.2756274133747433
+        ],
+        "front": [
+          0.27037239985706224,
+          0.28425126779069804
+        ],
+        "delta_front_minus_back": 0.0077133569079806275,
+        "endpoint_delta_front_minus_back": [
+          0.006802859400006472,
+          0.008623854415954783
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 0.6887427396698341,
+          "front": 0.7031601632091948
+        }
+      },
+      "T4": {
+        "back": [
+          0.2756274133747433,
+          0.2930990090628522
+        ],
+        "front": [
+          0.28425126779069804,
+          0.30420447891092256
+        ],
+        "delta_front_minus_back": 0.00986466213201257,
+        "endpoint_delta_front_minus_back": [
+          0.008623854415954783,
+          0.011105469848070357
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 0.9979732547172672,
+          "front": 1.0109112108374338
+        }
+      },
+      "T5": {
+        "back": [
+          0.2930990090628522,
+          0.3157489127436641
+        ],
+        "front": [
+          0.30420447891092256,
+          0.3297689263646372
+        ],
+        "delta_front_minus_back": 0.01256274173452172,
+        "endpoint_delta_front_minus_back": [
+          0.011105469848070357,
+          0.014020013620973083
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 1.2937569354788054,
+          "front": 1.2951993728783764
+        }
+      },
+      "T6": {
+        "back": [
+          0.3157489127436641,
+          0.3350916070430002
+        ],
+        "front": [
+          0.3297689263646372,
+          0.3522761832079527
+        ],
+        "delta_front_minus_back": 0.015602294892962783,
+        "endpoint_delta_front_minus_back": [
+          0.014020013620973083,
+          0.017184576164952482
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 1.1048499478526395,
+          "front": 1.1403096038533327
+        }
+      },
+      "T7": {
+        "back": [
+          0.3350916070430002,
+          0.34890151933969965
+        ],
+        "front": [
+          0.3522761832079527,
+          0.36934235920516617
+        ],
+        "delta_front_minus_back": 0.018812708015209498,
+        "endpoint_delta_front_minus_back": [
+          0.017184576164952482,
+          0.020440839865466513
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 0.7888187987017754,
+          "front": 0.8646422141156452
+        }
+      },
+      "T8": {
+        "back": [
+          0.34890151933969965,
+          0.3610745665057575
+        ],
+        "front": [
+          0.36934235920516617,
+          0.38472102193383406
+        ],
+        "delta_front_minus_back": 0.02204364764677155,
+        "endpoint_delta_front_minus_back": [
+          0.020440839865466513,
+          0.023646455428076585
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 0.6953214644501913,
+          "front": 0.7791458961881237
+        }
+      },
+      "T9": {
+        "back": [
+          0.3610745665057575,
+          0.3742087108671587
+        ],
+        "front": [
+          0.38472102193383406,
+          0.40087917461646916
+        ],
+        "delta_front_minus_back": 0.02515845958869353,
+        "endpoint_delta_front_minus_back": [
+          0.023646455428076585,
+          0.026670463749310473
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 0.7502191002047353,
+          "front": 0.8186380425124762
+        }
+      },
+      "T10": {
+        "back": [
+          0.3742087108671587,
+          0.3896979726067437
+        ],
+        "front": [
+          0.40087917461646916,
+          0.41908851217635984
+        ],
+        "delta_front_minus_back": 0.02803050165946331,
+        "endpoint_delta_front_minus_back": [
+          0.026670463749310473,
+          0.029390539569616146
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 0.8847428264346728,
+          "front": 0.9225594502209384
+        }
+      },
+      "T11": {
+        "back": [
+          0.3896979726067437,
+          0.4077762675532113
+        ],
+        "front": [
+          0.41908851217635984,
+          0.43946745487993183
+        ],
+        "delta_front_minus_back": 0.030540863448168358,
+        "endpoint_delta_front_minus_back": [
+          0.029390539569616146,
+          0.03169118732672057
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 1.0326277673506392,
+          "front": 1.0324805125313
+        }
+      },
+      "T12": {
+        "back": [
+          0.4077762675532113,
+          0.4291139729350121
+        ],
+        "front": [
+          0.43946745487993183,
+          0.46257646027612004
+        ],
+        "delta_front_minus_back": 0.03257683733391427,
+        "endpoint_delta_front_minus_back": [
+          0.03169118732672057,
+          0.033462487341107974
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 1.218804490912459,
+          "front": 1.1707966444874935
+        }
+      },
+      "L1": {
+        "back": [
+          0.4291139729350121,
+          0.4532090422715272
+        ],
+        "front": [
+          0.46257646027612004,
+          0.4878082264550578
+        ],
+        "delta_front_minus_back": 0.034030835762319286,
+        "endpoint_delta_front_minus_back": [
+          0.033462487341107974,
+          0.03459918418353059
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 1.376304442802896,
+          "front": 1.278344380051342
+        }
+      },
+      "L2": {
+        "back": [
+          0.4532090422715272,
+          0.47915546617407945
+        ],
+        "front": [
+          0.4878082264550578,
+          0.5141554661740795
+        ],
+        "delta_front_minus_back": 0.034799592091765294,
+        "endpoint_delta_front_minus_back": [
+          0.03459918418353059,
+          0.035
+        ],
+        "band_width_ratio_to_mean": {
+          "back": 1.4820533609261115,
+          "front": 1.3348588277895517
+        }
+      }
+    }
+  },
+  "views": {
+    "right_lateral_torso": {
+      "regions": 13,
+      "single_contiguous": true,
+      "pair_count": 78,
+      "maximum_pair_overlap": 0.0,
+      "uncovered_area": 0.0,
+      "outside_area": 0.0,
+      "normalized_body_area": 0.5458414316613933,
+      "common_logical_area": 0.05733344056159946,
+      "max_anchor_body_y_projection_error": 1.2151391004522338e-13,
+      "adjacent_shared_borders": [
+        {
+          "pair": [
+            "T2",
+            "T3"
+          ],
+          "common_border": 0.45092053260095044
+        },
+        {
+          "pair": [
+            "T3",
+            "T4"
+          ],
+          "common_border": 0.492487756383398
+        },
+        {
+          "pair": [
+            "T4",
+            "T5"
+          ],
+          "common_border": 0.5702211316319634
+        },
+        {
+          "pair": [
+            "T5",
+            "T6"
+          ],
+          "common_border": 0.6426041955442958
+        },
+        {
+          "pair": [
+            "T6",
+            "T7"
+          ],
+          "common_border": 0.638022626623999
+        },
+        {
+          "pair": [
+            "T7",
+            "T8"
+          ],
+          "common_border": 0.6250613225662983
+        },
+        {
+          "pair": [
+            "T8",
+            "T9"
+          ],
+          "common_border": 0.6102590761066937
+        },
+        {
+          "pair": [
+            "T9",
+            "T10"
+          ],
+          "common_border": 0.6015974036573565
+        },
+        {
+          "pair": [
+            "T10",
+            "T11"
+          ],
+          "common_border": 0.5946390478138887
+        },
+        {
+          "pair": [
+            "T11",
+            "T12"
+          ],
+          "common_border": 0.5857088133870838
+        },
+        {
+          "pair": [
+            "T12",
+            "L1"
+          ],
+          "common_border": 0.5783874541392173
+        },
+        {
+          "pair": [
+            "L1",
+            "L2"
+          ],
+          "common_border": 0.5922391617913125
+        }
+      ]
+    },
+    "left_lateral_torso": {
+      "regions": 13,
+      "single_contiguous": true,
+      "pair_count": 78,
+      "maximum_pair_overlap": 0.0,
+      "uncovered_area": 0.0,
+      "outside_area": 0.0,
+      "normalized_body_area": 0.545841431661394,
+      "common_logical_area": 0.05733344056159954,
+      "max_anchor_body_y_projection_error": 1.2151391004522338e-13,
+      "adjacent_shared_borders": [
+        {
+          "pair": [
+            "T2",
+            "T3"
+          ],
+          "common_border": 0.45092053260095055
+        },
+        {
+          "pair": [
+            "T3",
+            "T4"
+          ],
+          "common_border": 0.4924877563833977
+        },
+        {
+          "pair": [
+            "T4",
+            "T5"
+          ],
+          "common_border": 0.5702211316319634
+        },
+        {
+          "pair": [
+            "T5",
+            "T6"
+          ],
+          "common_border": 0.6426041955442954
+        },
+        {
+          "pair": [
+            "T6",
+            "T7"
+          ],
+          "common_border": 0.638022626623999
+        },
+        {
+          "pair": [
+            "T7",
+            "T8"
+          ],
+          "common_border": 0.6250613225662986
+        },
+        {
+          "pair": [
+            "T8",
+            "T9"
+          ],
+          "common_border": 0.6102590761066935
+        },
+        {
+          "pair": [
+            "T9",
+            "T10"
+          ],
+          "common_border": 0.6015974036573564
+        },
+        {
+          "pair": [
+            "T10",
+            "T11"
+          ],
+          "common_border": 0.5946390478138883
+        },
+        {
+          "pair": [
+            "T11",
+            "T12"
+          ],
+          "common_border": 0.5857088133870837
+        },
+        {
+          "pair": [
+            "T12",
+            "L1"
+          ],
+          "common_border": 0.5783874541392171
+        },
+        {
+          "pair": [
+            "L1",
+            "L2"
+          ],
+          "common_border": 0.5922391617913124
+        }
+      ]
+    }
+  },
+  "mirror_exact_at_stored_precision": true,
+  "max_mirror_symmetric_difference_area": 3.779818973573843e-17,
+  "backend_dry_run": {
+    "status": "passed",
+    "scope": "in-process native backend dry-run",
+    "current_route_accepts_lateral_view_ids": false,
+    "registry_accepts_new_atlas_id": false,
+    "note": "Existing request types are unchanged; test-only front/back aliases bind the draft body.",
+    "views": {
+      "right_lateral_torso": {
+        "local_loader": "passed",
+        "runtime_alias": "front",
+        "clipping_inside": "inside",
+        "partial_outside_ratio": 0.47292221799738543,
+        "clipped_normalized_area": 0.077,
+        "area_unit": "normalized_template_area",
+        "covered_ratio": 1.0,
+        "candidates": [
+          {
+            "label": "T12",
+            "normalized_area": 0.018686174346950815,
+            "lesion_ratio": 0.24267758892143917
+          },
+          {
+            "label": "T11",
+            "normalized_area": 0.01530543132097152,
+            "lesion_ratio": 0.19877183533729248
+          },
+          {
+            "label": "L1",
+            "normalized_area": 0.015225396165110783,
+            "lesion_ratio": 0.19773241772871147
+          },
+          {
+            "label": "T10",
+            "normalized_area": 0.013469441922428087,
+            "lesion_ratio": 0.17492781717439074
+          },
+          {
+            "label": "T9",
+            "normalized_area": 0.011688228880844805,
+            "lesion_ratio": 0.15179518027071176
+          },
+          {
+            "label": "T8",
+            "normalized_area": 0.002620284866656273,
+            "lesion_ratio": 0.03402967359293861
+          },
+          {
+            "label": "L2",
+            "normalized_area": 5.042497037726493e-06,
+            "lesion_ratio": 6.548697451592849e-05
+          }
+        ]
+      },
+      "left_lateral_torso": {
+        "local_loader": "passed",
+        "runtime_alias": "back",
+        "clipping_inside": "inside",
+        "partial_outside_ratio": 0.4729222179973853,
+        "clipped_normalized_area": 0.077,
+        "area_unit": "normalized_template_area",
+        "covered_ratio": 1.0,
+        "candidates": [
+          {
+            "label": "T12",
+            "normalized_area": 0.018686174346950784,
+            "lesion_ratio": 0.24267758892143876
+          },
+          {
+            "label": "T11",
+            "normalized_area": 0.015305431320971523,
+            "lesion_ratio": 0.1987718353372925
+          },
+          {
+            "label": "L1",
+            "normalized_area": 0.015225396165110774,
+            "lesion_ratio": 0.19773241772871136
+          },
+          {
+            "label": "T10",
+            "normalized_area": 0.013469441922428103,
+            "lesion_ratio": 0.17492781717439096
+          },
+          {
+            "label": "T9",
+            "normalized_area": 0.011688228880844809,
+            "lesion_ratio": 0.15179518027071182
+          },
+          {
+            "label": "T8",
+            "normalized_area": 0.0026202848666562724,
+            "lesion_ratio": 0.034029673592938604
+          },
+          {
+            "label": "L2",
+            "normalized_area": 5.04249703772647e-06,
+            "lesion_ratio": 6.548697451592819e-05
+          }
+        ]
+      }
+    }
+  },
+  "reproducibility": {
+    "status": "passed",
+    "independent_runs": 2,
+    "matching_sha256_file_count": 24,
+    "evidence": "reproducibility.sha256",
+    "scope": "all JSON, SVG, PNG and text outputs before adding this proof"
+  }
+}
