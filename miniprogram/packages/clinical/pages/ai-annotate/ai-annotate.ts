@@ -7,6 +7,7 @@ import {BodyView} from "../../../../types/dermatome";
 import {placementSession} from "../../state/placement-session";
 import {controlledServerActive} from "../../../../config/controlled";
 import {preparePhoto,prunePhotoPreparationCache,PreparedPhoto} from "../../utils/prepare-photo";
+const DEFAULT_STRATEGY="full_image";
 const photoPicks=new WeakMap<object,{cancelled:boolean}>();
 const flows=new WeakMap<object,AIPhotoFlow>();
 const contexts=new WeakMap<object,{view:BodyView;initialRegionHint:string|null}>();
@@ -16,7 +17,7 @@ const photoPrivacy=()=>controlledServerActive()?"当前使用本机受控开发�
 Page({
  data:{preparing:false,preparationError:"",noUsableContourMessage:NO_USABLE_CONTOUR_MESSAGE,available:false,context:"",supplementHint:"",photo:"",photoWidth:0,photoHeight:0,mask:"",mode:"box",phase:"empty",error:"",cleanupWarning:"",
   points:[] as PhotoPoint[],box:null as PhotoBox|null,additionalBoxes:[] as PhotoBox[],warnings:[] as string[],
-  editingMask:false,brushRadius:.02,brushSize:20,canUndoBrush:false,pendingBrush:false,addingRegion:false,strategy:"context_crop",
+  editingMask:false,brushRadius:.02,brushSize:20,canUndoBrush:false,pendingBrush:false,addingRegion:false,strategy:DEFAULT_STRATEGY as "full_image"|"context_crop",segmentRetry:false,
   canConfirm:false,renderReady:false,canUndo:false,layoutRevision:0,hasPrompt:false,
   selecting:true,adjusting:false,working:false,previewing:false,hasResult:false,canCycle:false,failed:false,openingPlacement:false,hasPendingPlacement:false},
  onLoad(query:Record<string,string>){
@@ -27,9 +28,11 @@ Page({
   const viewLabel=view==="front"?"正面":"背面";
   this.setData({available:canUseAI(),context:`${viewLabel}${supplement?" · 补充标注":""}`,supplementHint:supplement?`正在补充${viewLabel}标注`:''});
   contexts.set(this,{view,initialRegionHint:region?.id||null});
-  flows.set(this,new AIPhotoFlow(aiTransport,()=>this.syncFlow()));
+  flows.set(this,new AIPhotoFlow(aiTransport,()=>this.syncFlow(),DEFAULT_STRATEGY,
+   title=>wx.showToast({title,icon:"none"})));
 
  },
+ onHide(){flows.get(this)?.suspendSegmentation();},
  onUnload(){this.cancelPhotoPick();const f=flows.get(this);if(f?.session)placementSession.invalidateSource(f.session.session_id);flows.delete(this);contexts.delete(this);const timer=timers.get(this);if(timer)clearInterval(timer);timers.delete(this);if(f)void f.cancel();},
  onShow(){this.setData({available:canUseAI()&&contexts.has(this),layoutRevision:this.data.layoutRevision+1,renderReady:false,openingPlacement:false,hasPendingPlacement:placementSession.hasPendingSource(flows.get(this)?.confirmed||null)});},onResize(){this.setData({layoutRevision:this.data.layoutRevision+1,renderReady:false});},
  syncFlow(){
@@ -39,7 +42,7 @@ Page({
   const selected=f.result?.candidates.find(c=>c.candidate_id===f.selected);
   const hasResult=!!f.maskPath&&selected?.status==="ok";
   this.setData({photo:f.session?.localPhoto||"",photoWidth:f.session?.image.width||0,photoHeight:f.session?.image.height||0,
-   mask:f.maskPath,points:f.prompts.points,box:f.prompts.box,additionalBoxes:f.prompts.additional_boxes||[],phase:f.phase,error:f.error,cleanupWarning:f.cleanupWarning,
+   mask:f.maskPath,segmentRetry:f.segmentRetry,points:f.prompts.points,box:f.prompts.box,additionalBoxes:f.prompts.additional_boxes||[],phase:f.phase,error:f.error,cleanupWarning:f.cleanupWarning,
    canUndoBrush:!!f.corrections.get(f.selected)?.length,pendingBrush:!!f.pendingCorrection,strategy:f.strategy,
    warnings:selected?.warnings.map(w=>AI_WARNINGS[w]).filter(Boolean)||[],
    canConfirm:f.canConfirm(),canUndo:f.history.length>0,hasPrompt:!!f.prompts.box||f.prompts.points.some(p=>p.label===1),
@@ -60,6 +63,7 @@ Page({
    if(!r.confirm||!active()){done();return;}
    wx.chooseMedia({count:1,mediaType:["image"],sourceType:[source],sizeType:["original"],success:async chosen=>{
     const file=chosen.tempFiles[0];if(!active()||!file){done();return;}
+    flows.get(this)?.suspendSegmentation();
     this.setData({preparing:true,preparationError:""});
     let prepared:PreparedPhoto|undefined;
     try{
@@ -92,6 +96,7 @@ Page({
   else if(e.detail.box&&this.data.selecting&&!this.data.adjusting)void f.selectBox(e.detail.box);
   else if(e.detail.point&&this.data.adjusting)f.edit(null,e.detail.point);
  },
+ retrySegment(){const f=flows.get(this);if(f?.segmentRetry&&!this.data.preparing)void f.segment();},
  boxInvalid(){wx.showToast({title:"圈选范围太小，请稍微扩大",icon:"none"});},
   reselect(){if(this.data.phase==="confirming")return;if(this.data.hasPendingPlacement||flows.get(this)?.sourceReleased){this.changePhoto();return;}this.invalidatePendingPlacement(true);this.setData({mode:"box",selecting:true,adjusting:false,editingMask:false,addingRegion:false});flows.get(this)?.reset();},
  openAdjustment(){if(!this.data.hasResult||this.data.working||this.data.phase!=="ready")return;this.setData({adjusting:true,selecting:false,editingMask:false,mode:"foreground"});},

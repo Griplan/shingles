@@ -108,7 +108,7 @@
                 <text wx:elif="{{working}}">{{previewing ? '正在切换候选轮廓…' : '正在处理图片…'}}</text>
                 <text wx:elif="{{editingMask}}">{{mode === 'paint-add' ? '涂过需要补充的范围，松手后应用' : '涂过误选的区域，松手后擦除'}}</text>
                 <text wx:elif="{{addingRegion}}">再框住一处需要提取轮廓的区域。</text>
-                <text wx:elif="{{failed}}">轮廓提取失败，请重新圈选。</text>
+                <text wx:elif="{{failed}}">{{segmentRetry ? error : noUsableContourMessage}}</text>
                 <text wx:elif="{{adjusting}}">{{mode === 'foreground' ? '轻点需要补充的位置' : '轻点需要排除的位置'}}</text>
                 <text wx:elif="{{hasResult}}">轮廓提取完成（自动化图像分割），请检查绿色范围，再确认。</text>
                 <text wx:else>请框住所需的目标区域。</text>
@@ -209,6 +209,7 @@
                 <view wx:if="{{box || failed || hasResult}}" class="toolbox-card">
                   <view class="toolbox-title">轮廓不合适？可微调范围</view>
                   <view class="tool-grid">
+                    <button wx:if="{{segmentRetry}}" class="tool-grid-btn" hover-class="ui-hover-secondary" disabled="{{working || preparing}}" bindtap="retrySegment">重试分割</button>
                     <button class="tool-grid-btn" hover-class="ui-hover-secondary" disabled="{{phase === 'confirming'}}" bindtap="reselect">重新圈选</button>
                     <button wx:if="{{canCycle}}" class="tool-grid-btn" hover-class="ui-hover-secondary" disabled="{{phase === 'confirming'}}" bindtap="nextResult">换个候选轮廓</button>
                     <button wx:if="{{hasResult && !working && phase === 'ready'}}" class="tool-grid-btn" hover-class="ui-hover-secondary" bindtap="openBrush">修正范围</button>

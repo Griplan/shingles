@@ -4,6 +4,12 @@
 
 在现有受控访问与参考匹配开关内，`GET /api/v1/atlas/lateral-v2.1` 返回身份、解剖视面、比例、跨面映射与独立引导线。左右腰腹可用同一身份进入预裁剪与 V4 匹配。AI 会话增加 `POST /api/v1/ai/sessions/{sid}/prewarm`，原 segment 可选传 image_key，回包附带 embedding_cache_hit。[客户端示例、错误码与缓存参数](merge_checklist_lateral_v21_cache.md)
 
+### 小程序正背面整图预热
+
+现有图片辅助标注的首个单框使用 `full_image`。照片会话上传成功后，客户端异步调用 `POST /api/v1/ai/sessions/{sid}/prewarm`，使用原鉴权头，发送 `{"photo_id":"…"}`。服务端返回 `image_key`、`cache_hit` 和 `elapsed_ms`。客户端将 key 绑定到当前照片会话，换图、重置或离开页面时清理。
+
+分割请求只在使用完整图像时携带可用 key，其余请求由服务端按实际图像编码或查缓存。缓存缺失时，同一请求返回常规分割结果。用户仍可切到局部提取，多框沿用 `context_crop`。预热错误静默处理。前台 `429 AI_BUSY` 只对当前请求短退避重试一次，持续忙或 `504` 恢复按钮并保留当前框选。旧请求的成功或错误回包随原会话或提示修订失效。
+
 ## 当前 V4 契约（2026-10-26）
 
 以下契约取代后文V0 evaluate占位及后续草案；历史保留供追溯。health仍200并保留version:v0，GET atlas仍501。实际请求Schema为`backend/app/schemas/evaluate.py`，前端为`miniprogram/types/evaluate.ts`。

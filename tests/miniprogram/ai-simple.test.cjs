@@ -60,15 +60,31 @@ test('all candidates unusable -> explicit failure; reselect can retry the same l
  await v.f.selectBox(box);assert.match(v.f.error,/轮廓提取失败，请重新圈选/);assert.equal(v.f.canConfirm(),false);assert.equal(v.f.maskPath,'');
  v.f.reset();v.api.segment=async(s,p,rev,id)=>response(s,rev,id);await v.f.selectBox(box);assert.equal(v.f.canConfirm(),true);
 });
-let definition;global.Page=o=>definition=o;load('packages/clinical/pages/ai-annotate/ai-annotate.js');
-function pageFixture(t){const v=fixture();Object.assign(load('services/ai.js').aiTransport,v.api);let path='A';const navigation=[];
+let definition;
+{
+ const previous=Object.getOwnPropertyDescriptor(global,'Page');
+ try{global.Page=o=>definition=o;load('packages/clinical/pages/ai-annotate/ai-annotate.js');}
+ finally{if(previous)Object.defineProperty(global,'Page',previous);else delete global.Page;}
+}
+function pageFixture(t,view='front'){
+ const v=fixture(),transport=load('services/ai.js').aiTransport,saved={...transport};
+ const previous=Object.getOwnPropertyDescriptor(global,'wx');
+ Object.assign(transport,v.api);
+ transport.prewarm=async()=>{throw Error('synthetic network failure');};
+ let path='A';const navigation=[],toasts=[];
+
  global.wx={getAccountInfoSync:()=>({miniProgram:{envVersion:'develop'}}),getSystemInfoSync:()=>({platform:'devtools'}),nextTick:f=>queueMicrotask(f),
  showModal:o=>o.success?.({confirm:true}),getFileSystemManager:()=>({stat:o=>o.success({stats:{size:16,isFile:()=>true}}),readFile:o=>o.success({data:Uint8Array.of(255,216,255,...Array(13).fill(0)).buffer})}),
- getImageInfo:o=>o.success({width:100,height:100,orientation:"up"}),chooseMedia:o=>o.success({tempFiles:[{size:10,tempFilePath:path}]}),showToast:()=>{},navigateBack:()=>navigation.push('back')};
+ getImageInfo:o=>o.success({width:100,height:100,orientation:"up"}),chooseMedia:o=>o.success({tempFiles:[{size:10,tempFilePath:path}]}),showToast:o=>toasts.push(o),navigateBack:()=>navigation.push('back')};
  const p={data:structuredClone(definition.data),setData(c){Object.assign(this.data,c)}};
  for(const[k,f]of Object.entries(definition))if(typeof f==='function')p[k]=f.bind(p);
- p.onLoad({view:'front',region:'front-chest'});t.after(()=>p.onUnload());
- return {...v,p,navigation,choose:async id=>{path=id;p.choosePhoto('album');await flush();}};
+ p.onLoad({view,region:view==='back'?'back-upper-back':'front-chest'});t.after(()=>{
+  try{p.onUnload();}finally{
+   Object.assign(transport,saved);
+   if(previous)Object.defineProperty(global,'wx',previous);else delete global.wx;
+  }
+ });
+ return {...v,p,navigation,toasts,transport,choose:async id=>{path=id;p.choosePhoto('album');await flush();}};
 }
 test('page upload -> auto box -> cycle -> explicit confirmation; no manual segment control',async t=>{
  const v=pageFixture(t),p=v.p;await v.choose('A');assert.equal(p.data.mode,'box');assert.equal(p.data.adjusting,false);assert.equal(p.data.selecting,true);
@@ -178,4 +194,132 @@ test('page brush is optional, canvas acknowledgment required; correction can ret
  v.p.onStroke({detail:brush});await flush();assert.equal(edits.length,1);v.p.confirm();assert.equal(v.confirms.length,0);
  v.p.renderState({detail:{source:v.p.data.photo,mask:v.p.data.mask,ready:true}});await flush();v.p.finishBrush();assert.equal(v.p.data.editingMask,false);
  v.p.confirm();await flush();assert.equal(v.p.data.phase,'confirmed');
+});
+
+const {AIRequestError}=load('services/ai.js');
+const warmResult=key=>({image_key:key,cache_hit:false,elapsed_ms:23});
+
+for(const view of ['front','back']){
+ test(`${view} uploads, prewarms once, and sends the key only on full-image segmentation`,async t=>{
+  const {p,choose,transport,toasts}=pageFixture(t,view);
+  const key='a'.repeat(64),warms=[],requests=[];
+  transport.prewarm=async photo=>{warms.push(photo.photo_id);return warmResult(key);};
+  transport.segment=async(s,_p,rev,id,strategy,imageKey)=>{
+   requests.push([strategy,imageKey]);
+   return {...response(s,rev,id),embedding_cache_hit:false};
+  };
+  await choose('A');
+  assert.deepEqual(warms,['photoA']);
+  p.onPrompt({detail:{box,point:null}});await flush();
+  assert.equal(p.data.hasResult,true,'a backend cache miss still returns ordinary candidates');
+  assert.deepEqual(requests,[['full_image',key]]);
+  p.openAdjustment();p.alternativeAnalysis();await flush();
+  assert.deepEqual(requests,[['full_image',key],['context_crop',undefined]]);
+  assert.deepEqual(warms,['photoA']);assert.deepEqual(toasts,[]);
+ });
+}
+
+test('reset, replacement and exit clear warm keys and discard late prewarm replies',async()=>{
+ const {api}=fixture(),later=[deferred(),deferred(),deferred(),deferred()],keys=[];
+ let warmCall=0;
+ api.prewarm=()=>later[warmCall++].promise;
+ api.segment=async(s,_p,rev,id,_strategy,key)=>{keys.push(key);return response(s,rev,id);};
+ const f=new AIPhotoFlow(api,()=>{},'full_image');
+ const old='a'.repeat(64),next='b'.repeat(64);
+ await f.replace('A');later[0].resolve(warmResult(old));await flush();
+ assert.equal(f.imageKey,old);
+ f.reset();assert.equal(f.imageKey,null);await f.selectBox(box);
+ assert.deepEqual(keys,[undefined]);
+ await f.replace('B');assert.equal(f.imageKey,null);
+ await f.replace('C');later[1].resolve(warmResult(old));await flush();
+ assert.equal(f.imageKey,null);
+ later[2].resolve(warmResult(next));await flush();assert.equal(f.imageKey,next);
+ await f.selectBox(box);assert.deepEqual(keys,[undefined,next]);
+ await f.replace('D');await f.cancel();later[3].resolve(warmResult(old));await flush();
+ assert.equal(f.imageKey,null);assert.equal(f.session,null);
+});
+
+for(const [label,error] of [
+ ['429',new AIRequestError(429,'AI_BUSY','busy')],
+ ['504',new AIRequestError(504,'AI_TIMEOUT','timeout')],
+ ['network',new Error('network')],
+]){
+ test(`prewarm ${label} is silent and does not block foreground inference`,async t=>{
+  const {p,choose,transport,toasts}=pageFixture(t);
+  const warm=deferred();
+  transport.prewarm=()=>warm.promise;
+  transport.segment=async(s,_p,rev,id,strategy,key)=>{
+   assert.equal(strategy,'full_image');assert.equal(key,undefined);
+   return response(s,rev,id);
+  };
+  await choose('A');assert.equal(p.data.working,false);
+  p.onPrompt({detail:{box,point:null}});await flush();
+  assert.equal(p.data.hasResult,true,'foreground must finish while prewarm is pending');
+  warm.reject(error);await flush();
+  assert.deepEqual(toasts,[]);assert.equal(p.data.error,'');assert.equal(p.data.working,false);
+ });
+}
+
+for(const [status,code,title,failures] of [
+ [429,'AI_BUSY','AI 正在处理中，请稍候重试',2],
+ [504,'AI_TIMEOUT','分割响应超时，请重试',1],
+ [null,'AI_TIMEOUT','分割响应超时，请重试',1],
+]){
+ test(`foreground ${status??'network timeout'} recovers in the existing page`,{timeout:3000},async t=>{
+  const {p,choose,transport,toasts}=pageFixture(t);
+  const notified=deferred(),showToast=wx.showToast;
+  wx.showToast=o=>{showToast(o);notified.resolve();};
+  let count=0;
+  transport.segment=async(s,prompt,rev,id)=>{
+   assert.deepEqual(prompt.box,box);
+   if(++count<=failures)throw new AIRequestError(status,code,'fixture');
+   return response(s,rev,id);
+  };
+  await choose('A');
+  p.onPrompt({detail:{box,point:null}});await notified.promise;
+  assert.equal(count,failures);assert.equal(p.data.working,false);assert.equal(p.data.phase,'ready');
+  assert.equal(p.data.photo,'A.png');assert.deepEqual(p.data.box,box);assert.equal(p.data.segmentRetry,true);
+  assert.deepEqual(toasts,[{title,icon:'none'}]);p.retrySegment();await flush();
+  assert.equal(count,failures+1);assert.equal(p.data.hasResult,true);assert.equal(p.data.segmentRetry,false);
+ });
+}
+
+test('redraw, photo change and page hide discard late failures without stale toast or retry',async()=>{
+ for(const action of ['redraw','replace','hide']){
+  const v=fixture(),old=deferred(),toasts=[],sent=[];
+  v.api.segment=async(s,p,rev,id)=>{
+   sent.push([s.photo_id,p.box]);
+   if(sent.length===1)return old.promise;
+   return response(s,rev,id);
+  };
+  const f=new AIPhotoFlow(v.api,()=>{},'full_image',message=>toasts.push(message));
+  await f.replace('A');const work=f.selectBox(box);await flush();
+  if(action==='redraw')f.selectBox(changed);
+  if(action==='replace'){await f.replace('B');f.selectBox(latest);}
+  if(action==='hide')f.suspendSegmentation();
+  old.reject(new AIRequestError(429,'AI_BUSY','old error'));await work;
+  assert.deepEqual(toasts,[]);
+  assert.equal(f.error,'');
+  assert.equal(f.phase,'ready');
+  if(action==='hide'){
+   assert.deepEqual(sent,[['photoA',box]]);assert.equal(f.result,null);assert.deepEqual(f.prompts.box,box);
+  }else{
+   const expected=action==='redraw'?['photoA',changed]:['photoB',latest];
+   assert.deepEqual(sent,[['photoA',box],expected]);assert.equal(f.result.photo_id,expected[0]);
+  }
+ }
+});
+
+test('changing the box during busy backoff skips the stale retry',async()=>{
+ const {api}=fixture(),requests=[],toasts=[];
+ api.segment=async(s,p,rev,id)=>{
+  requests.push(p.box);
+  if(requests.length===1)throw new AIRequestError(429,'AI_BUSY','old busy');
+  return response(s,rev,id);
+ };
+ const f=new AIPhotoFlow(api,()=>{},'full_image',message=>toasts.push(message));
+ await f.replace('A');const work=f.selectBox(box);await flush();
+ f.selectBox(changed);await work;
+ assert.deepEqual(requests,[box,changed]);
+ assert.deepEqual(toasts,[]);assert.equal(f.result.prompt_revision,f.revision);
 });

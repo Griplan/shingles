@@ -23,3 +23,27 @@ test('network timeout and expired asset explicitly fail, never fake masks',async
  const {calls}=harness();wx.request=o=>o.fail({errMsg:'request:fail timeout'});await assert.rejects(aiTransport.open('local.jpg'),/超时/);
  harness();const s=await aiTransport.open('local.jpg');wx.downloadFile=o=>o.success({statusCode:410,tempFilePath:'expired.png'});await assert.rejects(aiTransport.asset(s,'candidate-0','r'),/过期/);
 });
+
+test('prewarm and segment use the existing authenticated photo session and exact request fields',async t=>{
+ const wxBefore=Object.getOwnPropertyDescriptor(global,'wx');
+ t.after(()=>{if(wxBefore)Object.defineProperty(global,'wx',wxBefore);else delete global.wx;});
+ const {calls}=harness(),s=await aiTransport.open('local.jpg');
+ const key='6'.repeat(64);
+ wx.request=formal.wrapRequest(o=>{
+  calls.push(o);
+  const data=o.url.endsWith('/prewarm')?{image_key:key,cache_hit:false,elapsed_ms:14}:{embedding_cache_hit:true};
+  o.success({statusCode:200,data});
+ });
+ assert.equal((await aiTransport.prewarm(s)).image_key,key);
+ assert.match(calls.at(-1).url,new RegExp('/api/v1/ai/sessions/'+s.session_id+'/prewarm$'));
+ assert.equal(calls.at(-1).method,'POST');
+ assert.equal(calls.at(-1).header['x-ai-session-key'],s.session_token);
+ assert.equal(calls.at(-1).header.authorization,'Bearer '+formal.FORMAL_TOKEN);
+ assert.deepEqual(calls.at(-1).data,{photo_id:s.photo_id});
+ const prompts={coordinate_space:'photo_oriented_normalized_v1',points:[],box:{xMin:.2,yMin:.3,xMax:.6,yMax:.7}};
+ assert.equal((await aiTransport.segment(s,prompts,2,'r2','full_image',key)).embedding_cache_hit,true);
+ assert.deepEqual(calls.at(-1).data,{photo_id:s.photo_id,prompts,prompt_revision:2,request_id:'r2',strategy:'full_image',image_key:key});
+ await aiTransport.segment(s,prompts,3,'r3','context_crop',key);
+ assert.equal(Object.hasOwn(calls.at(-1).data,'image_key'),false);
+ aiTransport.forget(s.localPhoto);
+});

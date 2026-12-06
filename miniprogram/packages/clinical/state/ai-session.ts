@@ -1,4 +1,5 @@
 import {PhotoTransport,PhotoSession,PhotoResult,ConfirmedPhoto,PhotoPrompts,PhotoBox,PhotoPoint,PHOTO_SPACE,BrushStroke,InferenceStrategy} from "../../../types/ai";
+import {AIRequestError} from "../../../services/ai";
 import {usablePhotoBox} from "../../../utils/photo-coordinate";
 export const NO_USABLE_CONTOUR_MESSAGE="轮廓提取失败，请重新圈选。";
 export const AI_WARNINGS:Record<string,string>={EMPTY_MASK:"该候选没有可用轮廓，请调整提示",CONTOUR_FAILED:"该候选轮廓无效，请重新提取",
@@ -14,7 +15,7 @@ export function samePhoto(r:PhotoResult,s:PhotoSession,revision:number,requestId
 export class AIPhotoFlow {
  session:PhotoSession|null=null;result:PhotoResult|null=null;confirmed:ConfirmedPhoto|null=null;
  prompts:PhotoPrompts={coordinate_space:PHOTO_SPACE,points:[],box:null};history:PhotoPrompts[]=[];
- phase="empty";error="";cleanupWarning="";maskPath="";selected="";revision=0;
+ phase="empty";error="";segmentRetry=false;cleanupWarning="";maskPath="";selected="";revision=0;
  /** Backend photo session was released after placement copied its confirmed geometry. */
  sourceReleased=false;
  private generation=0;private previewSerial=0;private requests=0;
@@ -22,25 +23,50 @@ export class AIPhotoFlow {
  private active:Promise<void>|null=null;
  private running=false;
  private queued:{generation:number;revision:number}|null=null;
- strategy:InferenceStrategy="context_crop";
+ strategy:InferenceStrategy;
+ private warmGeneration=0;
+ private warm:{photo:PhotoSession;key:string}|null=null;
+ get imageKey():string|null {return this.warm&&this.warm.photo===this.session?this.warm.key:null;}
  corrections=new Map<string,BrushStroke[]>();
  pendingCorrection:{id:string;revision:number;strokes:BrushStroke[]}|null=null;
  private editSerial=0;
- constructor(private api:PhotoTransport,private changed:()=>void){}
+ constructor(private api:PhotoTransport,private changed:()=>void,
+  private initialStrategy:InferenceStrategy="context_crop",private retryNotice:(message:string)=>void=()=>{}){
+  this.strategy=initialStrategy;
+ }
+ private clearWarm(){this.warmGeneration++;this.warm=null;}
+ private async prewarm(photo:PhotoSession){
+  const generation=this.warmGeneration,revision=this.revision;
+  try{
+   const value=await this.api.prewarm?.(photo);
+   if(generation===this.warmGeneration&&revision===this.revision&&this.session===photo&&value&&
+      typeof value.image_key==="string"&&/^[a-f0-9]{64}$/.test(value.image_key)&&
+      typeof value.cache_hit==="boolean"&&Number.isFinite(value.elapsed_ms)&&value.elapsed_ms>=0){
+    this.warm={photo,key:value.image_key};
+   }
+  }catch{/* Foreground segmentation can encode the image on demand. */}
+ }
+ suspendSegmentation(){
+  this.clearWarm();
+  if(this.phase!=="segmenting"&&!this.previewing)return;
+  this.revision++;this.queued=null;this.clearResult();this.phase="ready";
+  this.segmentRetry=true;this.notify();
+ }
  private notify(){this.changed();}
- private clearResult(){this.editSerial++;this.corrections.clear();this.pendingCorrection=null;this.previewSerial++;this.previewing=false;if(this.maskPath)this.api.forget(this.maskPath);this.maskPath="";this.result=null;this.confirmed=null;this.selected="";}
+ private clearResult(){this.segmentRetry=false;this.editSerial++;this.corrections.clear();this.pendingCorrection=null;this.previewSerial++;this.previewing=false;if(this.maskPath)this.api.forget(this.maskPath);this.maskPath="";this.result=null;this.confirmed=null;this.selected="";}
  private async release(s:PhotoSession,removeServer=true){
   if(removeServer)try{await this.api.remove(s);}catch{this.cleanupWarning="临时数据删除尚未确认，服务将在闲置后自动清理";this.notify();}
   this.api.forget(s.localPhoto);
  }
  async replace(path:string){
-  const old=this.session,oldReleased=this.sourceReleased;const generation=++this.generation;this.queued=null;this.session=null;
+  const old=this.session,oldReleased=this.sourceReleased;const generation=++this.generation;this.queued=null;this.session=null;this.clearWarm();
   this.sourceReleased=false;this.clearResult();
-  this.prompts={coordinate_space:PHOTO_SPACE,points:[],box:null};this.history=[];this.strategy="context_crop";this.revision=0;this.phase="uploading";this.error="";this.notify();
+  this.prompts={coordinate_space:PHOTO_SPACE,points:[],box:null};this.history=[];this.strategy=this.initialStrategy;this.revision=0;this.phase="uploading";this.error="";this.notify();
   if(old)void this.release(old,!oldReleased);
   try{const s=await this.api.open(path);if(generation!==this.generation){await this.release(s);return;}
    if(!Number.isFinite(s.image.width)||!Number.isFinite(s.image.height)||s.image.width<8||s.image.height<8){await this.release(s);throw new Error("照片尺寸异常，请重新上传");}
    this.session=s;this.phase="ready";
+   if(this.strategy==="full_image"&&!this.running)void this.prewarm(s);
   }catch(e){if(generation!==this.generation)return;this.phase="empty";this.error=(e as Error).message;}
   this.notify();
  }
@@ -55,11 +81,11 @@ export class AIPhotoFlow {
   this.queued=null;this.revision++;this.clearResult();this.error="";this.phase="ready";this.notify();
  }
  undo(){if(!this.history.length||this.phase==="confirming"||this.phase==="confirmed")return;this.queued=null;this.prompts=this.history.pop()!;this.revision++;this.clearResult();this.phase="ready";this.error="";this.notify();}
- reset(){if(!this.session||this.phase==="confirming")return;this.queued=null;this.prompts={coordinate_space:PHOTO_SPACE,points:[],box:null};this.history=[];this.revision++;this.clearResult();this.phase="ready";this.error="";this.notify();}
+ reset(){if(!this.session||this.phase==="confirming")return;this.clearWarm();this.queued=null;this.prompts={coordinate_space:PHOTO_SPACE,points:[],box:null};this.history=[];this.revision++;this.clearResult();this.phase="ready";this.error="";this.notify();}
  selectBox(box:PhotoBox):Promise<void>{
   if(!this.session||!usablePhotoBox(box)||this.phase==="confirming"||this.phase==="confirmed")return Promise.resolve();
   const previous=this.prompts.box;
-  if(previous&&!this.prompts.points.length&&(["xMin","yMin","xMax","yMax"] as const).every(k=>Math.abs(previous[k]-box[k])<1e-6))return this.active||Promise.resolve();
+  if(previous&&!this.segmentRetry&&!this.prompts.points.length&&(["xMin","yMin","xMax","yMax"] as const).every(k=>Math.abs(previous[k]-box[k])<1e-6))return this.active||Promise.resolve();
   this.prompts={coordinate_space:PHOTO_SPACE,box:{...box},points:[]};this.history=[];
   this.revision++;this.clearResult();this.error="";this.phase="ready";
   return this.segment();
@@ -98,14 +124,38 @@ export class AIPhotoFlow {
   const g=this.generation,rev=this.revision,id=`p${Date.now()}_${++this.requests}`;
   const prompts=JSON.parse(JSON.stringify(this.prompts)) as PhotoPrompts;
   this.clearResult();this.phase="segmenting";this.error="";this.notify();
-  try{const r=await this.api.segment(s,prompts,rev,id,this.strategy);if(g!==this.generation||rev!==this.revision)return;
+  const strategy=this.strategy;
+  const current=()=>this.session===s&&this.generation===g&&this.revision===rev;
+  const send=()=>this.api.segment(s,prompts,rev,id,strategy,
+   strategy==="full_image"||!prompts.box?this.imageKey??undefined:undefined);
+  try{
+   let r:PhotoResult;
+   try{r=await send();}
+   catch(e){
+    if(!(e instanceof AIRequestError)||e.status!==429||e.code!=="AI_BUSY"||!current())throw e;
+    await new Promise<void>(resolve=>setTimeout(resolve,350));
+    if(!current())return;
+    r=await send();
+   }
+   if(!current())return;
    if(!samePhoto(r,s,rev,id))throw new Error("结果与当前照片或提示不一致，请重试");
    this.result=r;this.phase="ready";
    const first=[...r.candidates].filter(c=>c.status==="ok").sort((a,b)=>(a.display_priority??0)-(b.display_priority??0))[0];
    if(first)await this.preview(first.candidate_id);
    else this.error=NO_USABLE_CONTOUR_MESSAGE;
-  }catch(e){if(g!==this.generation||rev!==this.revision)return;this.phase="ready";this.error=(e as Error).message;}
-  this.notify();
+  }catch(e){
+   if(!current())return;
+   this.phase="ready";
+   const error=e instanceof AIRequestError?e:null;
+   const notice=error?.status===504||error?.code==="AI_TIMEOUT"?"分割响应超时，请重试":
+    error?.status===429?(error.code==="RATE_LIMITED"?error.message:"AI 正在处理中，请稍候重试"):"";
+   this.error=notice||(e as Error).message;
+   this.segmentRetry=!!notice;
+   this.notify();
+   if(notice&&current())this.retryNotice(notice);
+   return;
+  }
+  if(current())this.notify();
  }
  async preview(id:string){
   const s=this.session,r=this.result;if(!s||!r||this.phase==="confirming"||this.phase==="confirmed"||this.phase==="correcting"||this.pendingCorrection||!r.candidates.some(c=>c.candidate_id===id))return;
@@ -169,7 +219,7 @@ export class AIPhotoFlow {
   if(!s||this.phase!=="confirmed"||!this.confirmed)return false;
   if(this.sourceReleased)return true;
   const generation=this.generation;
-  this.sourceReleased=true;
+  this.sourceReleased=true;this.clearWarm();
   try{
    let removed=false;
    for(let attempt=0;attempt<3;attempt++){
@@ -188,7 +238,7 @@ export class AIPhotoFlow {
   }
  }
  async cancel(){
-  this.generation++;this.queued=null;const s=this.session,removeServer=!this.sourceReleased;
+  this.generation++;this.clearWarm();this.queued=null;const s=this.session,removeServer=!this.sourceReleased;
   this.session=null;this.sourceReleased=false;this.clearResult();this.phase="empty";this.error="";this.history=[];
   this.prompts={coordinate_space:PHOTO_SPACE,box:null,points:[]};this.notify();if(s)await this.release(s,removeServer);
  }
