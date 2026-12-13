@@ -1,22 +1,25 @@
+import {lateralMetadata} from "../../data/lateral-metadata";
+import type {LateralMetadata,VisualGuide} from "../../../../types/visual-guides";
 import {placementSession} from "../../state/placement-session";
 import {annotationSession,sessionToken} from "../../../../state/annotation-session";
 import {matchingSession} from "../../state/matching-session";
 import {intersectLesionWithBody} from "../../../../services/api";
 import {AnnotationLayer} from "../../../../types/annotation";
-import {BodyView,NormalizedPoint,NormalizedRect,ViewportTransform} from "../../../../types/dermatome";
+import {BODY_VIEWS,bodyViewLabel,isLateralView,LateralView,resolveBodyView,ClinicalView,NormalizedPoint,NormalizedRect,ViewportTransform} from "../../../../types/dermatome";
 import {PlacementTransform} from "../../../../types/placement";
-import {getBodyModel} from "../../../../data/body-models";
+import {getBodyModel} from "../../../../data/clinical-body-models";
 import {placementBounds} from "../../../../utils/placement-geometry";
-import {fitViewport,focusViewport} from "../../../../utils/coordinate";
+import {fitBodyViewport,focusViewport} from "../../../../utils/coordinate";
 import {canPlaceAI} from "../../../../config/ai";
 import {canMatchReference} from "../../../../config/development";
 import {canUseDeveloperTools} from "../../../../config/environment";
 import {retainPlacementView} from "../../state/placement-navigation";
-import {clearCrossViewGuide,getCrossViewGuide,HeightReferenceBand} from "../../../../utils/cross-view-reference";
+import {clearCrossViewGuide,referenceBandsFor,shiftHeightBands,HeightReferenceBand} from "../../../../utils/cross-view-reference";
 
 type SliderKind="scale"|"angle";
 type OverlayState="ready"|"waiting"|"error";
 interface Life {id:string;owner:number;active:boolean;sequence:number;timer:ReturnType<typeof setInterval>|null;labels:ReturnType<typeof setTimeout>|null;
+  meta?:LateralMetadata; heightOffset:number;
   overlayWatchdog:ReturnType<typeof setTimeout>|null;overlayAttempts:number;drag:PlacementTransform|null;slider:SliderKind|null;cancelledSlider:SliderKind|null}
 const OVERLAY_WATCHDOG_MS=8000,OVERLAY_WAITING_MESSAGE="正在准备标注轮廓…";
 const OVERLAY_RETRY_MESSAGE="标注轮廓正在自动恢复显示…";
@@ -51,14 +54,15 @@ function unrefTimer(timer:ReturnType<typeof setTimeout>):void {
 }
 const lives=new WeakMap<object,Life>();
 Page({
- data:{draftId:"",context:"",view:"front" as BodyView,zoomRegion:"",regionId:null as string|null,focusBounds:null as NormalizedRect|null,layoutRevision:0,interactionKey:"",
+ data:{showHeightGuide:true,heightAdjustable:false,heightOffset:0,
+  lateralSide:"left_lateral_torso" as LateralView,isLateral:false,sidePending:true,showVisualGuides:true,visualGuides:[] as readonly VisualGuide[],draftId:"",context:"",view:"front" as ClinicalView,zoomRegion:"",regionId:null as string|null,focusBounds:null as NormalizedRect|null,layoutRevision:0,interactionKey:"",
   viewport:null as ViewportTransform|null,preparedReady:false,transform:null as PlacementTransform|null,
   layer:null as AnnotationLayer|null,referenceBands:[] as readonly HeightReferenceBand[],scalePercent:100,angle:0,confirmed:false,editingSaved:false,calculating:false,dragging:false,valid:false,needsClip:false,error:"",message:"",dialog:false,opening:false,overlayReady:false,
   initialReady:false,overlayWaiting:false,overlayFault:false,bodyFallbackVisible:false,bodyImagePath:"",bodyImageStyle:"",revision:0},
  onLoad(query:Record<string,string>){
   if(!canPlaceAI()){this.setData({error:"当前版本暂未开放图片轮廓放置，请返回手动标注"});return;}
   const owner=placementSession.acquire(query.draftId||"");
-  const life:Life={id:query.draftId||"",owner:owner||0,active:true,sequence:0,timer:null,labels:null,overlayWatchdog:null,overlayAttempts:0,
+  const life:Life={id:query.draftId||"",owner:owner||0,active:true,sequence:0,timer:null,labels:null,heightOffset:0,overlayWatchdog:null,overlayAttempts:0,
     drag:null,slider:null,cancelledSlider:null};lives.set(this,life);
   if(owner===null){this.setData({error:"本次放置已失效，请返回照片页重新确认"});return;}
   trace("load",{draftId:life.id,owner});
@@ -67,7 +71,7 @@ Page({
  },
  onShow(){const life=lives.get(this);if(!life)return;life.active=true;life.sequence++;life.drag=null;trace("show",{layoutRevision:this.data.layoutRevision});
   this.setData({dragging:false,opening:false,calculating:false,layoutRevision:this.data.layoutRevision+1},()=>this.ensureViewport());
-  this.finishAdjustment();this.checkCurrent();this.guardExit();},
+  this.finishAdjustment();this.checkCurrent();this.refreshHeightGuide();this.guardExit();},
  onHide(){const life=lives.get(this);if(life){trace("hide",{overlayReady:this.data.overlayReady,initialReady:this.data.initialReady});this.finishAdjustment();life.active=false;life.sequence++;life.drag=null;}if(this.data.calculating)matchingSession.cancelPending();},
  onUnload(){const life=lives.get(this);if(life){this.finishAdjustment();this.cancelLabels();life.active=false;if(life.timer)clearInterval(life.timer);this.clearOverlayWatchdog();placementSession.release(life.id,life.owner);}if(this.data.calculating)matchingSession.cancelPending();lives.delete(this);},
  onResize(){
@@ -93,10 +97,10 @@ Page({
   const completed=s.ok?s.session.views[d.view].completed.filter(p=>d.phase!=="adjusting"||p.id!==d.editTarget?.id):[];
   const layer:AnnotationLayer|null=s.ok?{...sessionToken(s.session),view:d.view,completed,
    draft:null,selectedId:s.session.views[d.view].selectedId}:null;
-  const guide=getCrossViewGuide(d.token.sessionId,d.view);
-  const referenceBands=guide?guide.bands:[];
-  const common={view:d.view,regionId:d.regionId,context:`${d.view==="front"?"正面":"背面"} · ${region?`${region.name}（初始提示）`:"自由放置"}`,
-   transform:d.transform,referenceBands,scalePercent:Math.round(d.transform.scale*100),angle:d.transform.rotationDegrees,
+  const changedView=this.data.view!==d.view;
+  if(changedView)life.heightOffset=0;
+  const common={view:d.view,isLateral:isLateralView(d.view),...(isLateralView(d.view)?{lateralSide:d.view}:{}),regionId:d.regionId,context:`${bodyViewLabel(d.view)} · ${region?`${region.name}（初始提示）`:"自由放置"}`,
+   transform:d.transform,scalePercent:Math.round(d.transform.scale*100),angle:d.transform.rotationDegrees,
    confirmed:d.phase==="confirmed",valid:d.validation.ok,needsClip:d.validation.code==="OUTSIDE_BODY",
    error:"",message:d.clip?`已使用有效人体交集，越界部分 ${(d.clip.outsideAreaRatio*100).toFixed(1)}%`:(d.validation.message||""),
    revision:d.revision,layer,overlayReady:this.data.revision===d.revision?this.data.overlayReady:false,
@@ -104,8 +108,46 @@ Page({
   if(initial)this.setData({...common,editingSaved:!!d.editTarget,preparedReady:!!d.prepared,zoomRegion:"",focusBounds:null},
     ()=>this.ensureViewport());
   else this.setData(common,()=>this.ensureViewport(false));
-  if(d.phase==="confirmed"){this.setData({layer});this.guardExit();}
+  this.refreshHeightGuide();
+  if(changedView||initial)void this.loadVisualGuides(d.view);
+  if(d.phase==="confirmed")this.guardExit();
  },
+  async loadVisualGuides(view:ClinicalView){
+   this.setData({visualGuides:[]});
+   const life=lives.get(this),session=annotationSession.snapshot();
+   const lateral=isLateralView(view);
+   if(!life||(!lateral&&(view!=="front"||!session||
+     !BODY_VIEWS.some(side=>isLateralView(side)&&session.views[side].completed.length))))return;
+   try{
+    const meta=await lateralMetadata();
+    if(lives.get(this)!==life||this.data.view!==view)return;
+    life.meta=meta;
+    if(lateral)this.setData({visualGuides:meta.guides[view],sidePending:meta.pendingReview});
+    this.refreshHeightGuide();
+   }catch{/* Matching metadata is optional for manual placement. */}
+  },
+  refreshHeightGuide(){
+   const life=lives.get(this),session=annotationSession.snapshot();
+   if(!life||!session)return;
+   const view=this.data.view;
+   const bands=referenceBandsFor(session,view,life.meta?.body_y_mapping);
+   const adjustable=bands.length>0&&!isLateralView(view)&&bands.every(b=>!isLateralView(b.sourceView));
+   const offset=adjustable?life.heightOffset:0;
+   const referenceBands=offset?shiftHeightBands(bands,offset):bands;
+   if(JSON.stringify(this.data.referenceBands)!==JSON.stringify(referenceBands)||
+     this.data.heightAdjustable!==adjustable||this.data.heightOffset!==offset)
+    this.setData({referenceBands,heightAdjustable:adjustable,heightOffset:offset});
+  },
+  toggleHeightGuide(){this.setData({showHeightGuide:!this.data.showHeightGuide});},
+  nudgeHeightGuide(event:WechatMiniprogram.TouchEvent){
+   const life=lives.get(this),direction=event.currentTarget.dataset.direction;
+   if(!life?.active||!this.data.heightAdjustable||this.data.dragging||this.data.calculating)return;
+   if(direction==="reset")life.heightOffset=0;
+   else if(direction==="up"||direction==="down")
+    life.heightOffset=Math.max(-.25,Math.min(.25,life.heightOffset+(direction==="up"?-.015:.015)));
+   this.refreshHeightGuide();
+  },
+  toggleVisualGuides(){this.setData({showVisualGuides:!this.data.showVisualGuides});},
   publishViewport(model:ReturnType<typeof getBodyModel>,viewport:ViewportTransform,force=false){
    const life=lives.get(this);if(!life?.active)return;
    const style=imageStyle(model,viewport),same=JSON.stringify(viewport)===JSON.stringify(this.data.viewport);
@@ -131,7 +173,7 @@ Page({
      }
      const r=placementSession.read(life.id,life.owner);if(!r.ok){this.setData({error:r.message,valid:false});return;}
      const model=getBodyModel(r.draft.view);
-     const base=fitViewport(measuredWidth,measuredHeight,model);
+     const base=fitBodyViewport(measuredWidth,measuredHeight,model);
      const viewport=this.data.focusBounds?focusViewport(base,this.data.focusBounds):base;
      trace("viewport",{width:measuredWidth,height:measuredHeight,view:model.view,focus:!!this.data.focusBounds,zoomRegion:this.data.zoomRegion,fallback:measuredWidth!==width||measuredHeight!==height});
      this.publishViewport(model,viewport,force);
@@ -140,13 +182,13 @@ Page({
     trace("viewport-error",{message:(error as Error).message});
     const fallback=fallbackStageSize();const r=placementSession.read(life.id,life.owner);
     if(fallback&&r.ok){
-     const model=getBodyModel(r.draft.view),base=fitViewport(fallback.width,fallback.height,model);
+     const model=getBodyModel(r.draft.view),base=fitBodyViewport(fallback.width,fallback.height,model);
      const viewport=this.data.focusBounds?focusViewport(base,this.data.focusBounds):base;
      this.publishViewport(model,viewport,force);
     }
    }
   },
-  onViewport(e:WechatMiniprogram.CustomEvent<{view:BodyView;modelId:string;modelVersion:string;viewport:ViewportTransform}>){
+  onViewport(e:WechatMiniprogram.CustomEvent<{view:ClinicalView;modelId:string;modelVersion:string;viewport:ViewportTransform}>){
    const life=lives.get(this);if(!life?.active||!this.checkCurrent())return;
    const model=getBodyModel(this.data.view),d=e.detail;
    if(d.view!==model.view||d.modelId!==model.id||d.modelVersion!==model.version)return;
@@ -252,35 +294,38 @@ onDrag(e:WechatMiniprogram.CustomEvent<{key:string;phase:string;delta:Normalized
   const bounds=r.ok?placementBounds(r.draft.geometry):this.data.focusBounds;
   this.setData({viewport:null,overlayReady:false,bodyFallbackVisible:false,zoomRegion:"",focusBounds:this.data.focusBounds?null:bounds,layoutRevision:this.data.layoutRevision+1},
     ()=>this.ensureViewport());},
- async chooseView(view:BodyView){const life=lives.get(this);if(!life?.active||this.data.dialog||this.data.dragging||this.data.confirmed||this.data.calculating||view===this.data.view)return;
+ async chooseView(view:ClinicalView){const life=lives.get(this);if(!life?.active||this.data.dialog||this.data.dragging||this.data.confirmed||this.data.editingSaved||this.data.calculating||view===this.data.view)return;
   this.finishAdjustment();const r=placementSession.switchView(life.id,life.owner,view);
   if(!r.ok){this.setData({message:r.message});return;}
   this.setData({viewport:null,overlayReady:false,bodyFallbackVisible:false,focusBounds:null,layoutRevision:this.data.layoutRevision+1},
     ()=>this.ensureViewport());this.syncDraft();
  },
- switchView(event:WechatMiniprogram.TouchEvent){const value=event.currentTarget.dataset.view;if(value==="front"||value==="back")void this.chooseView(value);},
+ switchView(event:WechatMiniprogram.TouchEvent){const view=resolveBodyView(event.currentTarget.dataset.view,this.data.lateralSide);if(view)void this.chooseView(view);},
  async useBodyIntersection(){
   const life=lives.get(this);if(!life?.active)return false;const r=placementSession.read(life.id,life.owner);if(!r.ok){wx.showToast({title:r.message||"草稿已失效",icon:"none"});this.setData({message:r.message});return false;}
-  const d=r.draft,target=d.transform.target;
+  const d=r.draft,target=d.transform.target,sequence=life.sequence;
+  const current=()=>lives.get(this)===life&&life.active&&life.sequence===sequence;
   const clipped=await intersectLesionWithBody({view:d.view,template_id:target.templateId,template_version:target.templateVersion,
     geometry_id:target.geometryId,region_set_id:target.regionSetId,geometry:d.rawGeometry});
+  if(!current())return false;
   if(clipped.status==="outside"||!clipped.geometry){const msg="标注轮廓完全位于人体外，请移动回有效皮肤范围";this.setData({message:msg});wx.showToast({title:msg,icon:"none"});return false;}
   if(clipped.status==="inside"){
    const msg="人体边界检查结果不一致，请重新调整位置后再试";this.setData({message:msg});wx.showToast({title:msg,icon:"none"});return false;
   }
   const accepted=await new Promise<boolean>(resolve=>wx.showModal({title:"仅保留人体内的范围？",content:`当前范围有 ${(clipped.outside_area_ratio*100).toFixed(1)}% 位于人体外。确认后将保留人体内的标注范围，原始调整参数仍可继续修改。`,cancelText:"继续调整",confirmText:"保留人体内",success:value=>resolve(value.confirm),fail:()=>resolve(false)}));
-  if(!accepted)return false;
+  if(!accepted||!current())return false;
   const applied=placementSession.applyBodyIntersection(life.id,life.owner,clipped.geometry,clipped.outside_area_ratio);
   if(!applied.ok){this.setData({message:applied.message});wx.showToast({title:applied.message,icon:"none"});return false;}return true;
  },
  async confirmPosition(){const life=lives.get(this);if(!life?.active||this.data.dialog||this.data.dragging||this.data.calculating||this.data.opening||this.data.error)return;
   if(!this.data.confirmed&&((!this.data.valid&&!this.data.needsClip)||!this.data.viewport||!this.data.overlayReady))return;
+  const sequence=life.sequence,current=()=>lives.get(this)===life&&life.active&&life.sequence===sequence;
   this.setData({calculating:true,message:""});
   let shouldOpen=false;
   try{
    if(!this.data.confirmed&&this.data.needsClip){
     const ok=await this.useBodyIntersection();
-    if(!ok)return;
+    if(!ok||!current())return;
     this.finishAdjustment();this.syncDraft();
    }
    // Commit is atomic/idempotent. A retry reads the saved body annotation, never inserts again.
@@ -295,7 +340,7 @@ onDrag(e:WechatMiniprogram.CustomEvent<{key:string;phase:string;delta:Normalized
    if(!review.ok){this.setData({message:review.message});wx.showToast({title:review.message,icon:"none"});return;}
    if(!canMatchReference()){this.setData({message:"位置已保存，当前环境未开启参考图谱计算"});return;}
    if(matchingSession.refresh().status!=="ready")await matchingSession.calculate();
-   if(lives.get(this)!==life||!life.active)return;
+   if(!current())return;
    const matched=matchingSession.refresh();
    if(matched.status!=="ready"||!matched.response){const msg=matched.message||"计算未完成，已保存范围保留，可重试";this.setData({message:msg});wx.showToast({title:msg,icon:"none"});return;}
    if(this.data.viewport)retainPlacementView({sessionId:s.session.sessionId,requestId:matched.response.request_id,
@@ -303,9 +348,9 @@ onDrag(e:WechatMiniprogram.CustomEvent<{key:string;phase:string;delta:Normalized
    shouldOpen=true;
   }catch(e){
    const msg=(e as Error)?.message||"确认位置失败，请重试；已有标注已保留";
-   if(lives.get(this)===life&&life.active){this.setData({message:msg});wx.showToast({title:msg,icon:"none"});}
+   if(current()){this.setData({message:msg});wx.showToast({title:msg,icon:"none"});}
   }finally{
-   if(lives.get(this)===life&&life.active)this.setData({calculating:false});
+   if(current())this.setData({calculating:false});
   }
   if(shouldOpen)this.openAnnotations(true);
  },

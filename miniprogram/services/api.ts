@@ -65,3 +65,16 @@ export async function intersectLesionWithBody(payload:BodyIntersectionRequest):P
    },fail:error=>reject(new Error(networkErrorText(error)))});
  });
 }
+
+export async function fetchLateralMetadata():Promise<unknown> {
+ const url=apiBaseUrl()+"/api/v1/atlas/lateral-v2.1";
+ const headers=await onlineHeaders();
+ return new Promise((resolve,reject)=>wx.request({url,method:"GET",header:headers,timeout:API_CONFIG.timeoutMs,
+  success:r=>{
+   if(r.statusCode===401&&headers.authorization)invalidateOnlineAccess(headers.authorization);
+   if(r.statusCode===200){resolve(r.data);return;}
+   reject(new Error("侧面图谱引导线暂未加载"));
+  },
+  fail:error=>reject(new Error(networkErrorText(error))),
+ }));
+}

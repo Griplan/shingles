@@ -642,36 +642,19 @@ page {
   text-align: center;
 }
 
-/* 入口 1：单面已标时的轻量浅蓝接力提示条 */
+/* 补充入口共用标题行，保持人体画布高度。 */
 .relay-banner {
-  height: 38px;
-  padding: 0 10px 0 12px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  background: #F0F6FF;
-  border: 1px solid #D6E4FF;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.relay-text {
-  flex: 1 1 0;
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: #1E3A8A;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .relay-btn {
   flex: 0 0 auto;
-  height: 26px;
-  line-height: 24px;
-  padding: 0 10px;
+  height: 24px;
+  line-height: 22px;
+  padding: 0 6px;
   box-sizing: border-box;
   border-radius: 999px;
   background: #FFFFFF;
@@ -935,6 +918,11 @@ page {
 
 /* 超窄屏小手机（≤360px）：左右轨道收窄至 72px，三按钮优雅折行让主按钮独占底行 */
 @media (max-width: 360px) {
+  .stage-header {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 4px;
+  }
   .rail {
     flex: 0 0 72px;
     width: 72px;

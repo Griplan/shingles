@@ -1,3 +1,4 @@
+import {isLateralView} from "../../types/dermatome";
 import type { BodyContext } from "./render";
 import { AtlasLayer } from "../../types/atlas";
 import { BodyModelConfig, ViewportTransform } from "../../types/dermatome";
@@ -41,7 +42,7 @@ export function drawAtlas(ctx:BodyContext,viewport:ViewportTransform,model:BodyM
        r.templateVersion!==model.version || r.geometryId!==model.geometryId)continue;
     // 小范围字样在局部视口再显示；此前已绘制的实际几何始终保留。
     if(viewport.zoom<2 && (r.partitionType==="trigeminal_sensory" ||
-       r.labelPoint.y>=BODY_LANDMARKS[model.view].ankle.y/model.logicalHeight))continue;
+       (!isLateralView(model.view) && r.labelPoint.y>=BODY_LANDMARKS[model.view].ankle.y/model.logicalHeight)))continue;
     const p=normalizedToCanvas(r.labelPoint,viewport),width=ctx.measureText(r.labelId).width+6;
     const b={x:p.x-width/2,y:p.y-6,width,height:12};
     if(b.x<0 || b.y<0 || b.x+b.width>viewport.viewportWidth || b.y+12>viewport.viewportHeight ||

@@ -15,6 +15,10 @@
             <text class="stage-title">{{stateLabel}}</text>
             <view class="stage-chip-btn" hover-class="ui-hover-secondary" aria-role="button" bindtap="fullBody">全身</view>
           </view>
+          <view wx:if="{{supplementTargets.length}}" class="relay-banner">
+            <view wx:for="{{supplementTargets}}" wx:key="view" class="relay-btn" hover-class="ui-hover-secondary"
+              aria-role="button" data-view="{{item.view}}" bindtap="openSupplementSheet">补充{{item.label}}</view>
+          </view>
           <view class="ui-top-pill" hover-class="ui-hover-secondary" aria-role="button" bindtap="openInfo">说明</view>
         </view>
 
@@ -36,8 +40,21 @@
               catchtap="switchView"
               aria-pressed="{{view === 'back'}}"
             >背面 · <text class="ui-num">{{backCount}}</text></view>
+            <view class="ui-segmented-item view-tab {{isLateral ? 'is-active' : ''}}"
+              aria-role="button" aria-pressed="{{isLateral}}" data-view="lateral" catchtap="switchView">侧面 · <text class="ui-num">{{sideCount}}</text></view>
           </view>
         </view>
+          <view wx:if="{{isLateral}}" class="ui-side-controls">
+            <view class="ui-segmented">
+              <view class="ui-segmented-item {{view === 'left_lateral_torso' ? 'is-active' : ''}}"
+                aria-role="button" aria-pressed="{{view === 'left_lateral_torso'}}" data-view="left_lateral_torso" catchtap="switchView">左侧</view>
+              <view class="ui-segmented-item {{view === 'right_lateral_torso' ? 'is-active' : ''}}"
+                aria-role="button" aria-pressed="{{view === 'right_lateral_torso'}}" data-view="right_lateral_torso" catchtap="switchView">右侧</view>
+            </view>
+            <text wx:if="{{sidePending}}" class="ui-side-review">侧面草案 · 待医审</text>
+            <view wx:if="{{visualGuides.length}}" class="ui-top-pill" aria-role="button"
+              aria-pressed="{{showVisualGuides}}" catchtap="toggleVisualGuides">{{showVisualGuides ? '隐藏参考线' : '显示参考线'}}</view>
+          </view>
 
         <!-- 中部视口：手机结果态启用三栏（左轨道 + 中间人体 + 右轨道）；宽屏、引导确认态与圈选态仅展示中间人体 -->
         <view class="stage-canvas-frame {{(resultMode && !guideConfirmMode && candidates.length) ? 'has-rails' : ''}}">
@@ -79,7 +96,8 @@
               camera-enabled="{{true}}"
               annotation="{{layer}}"
               atlas="{{atlas}}"
-              reference-bands="{{referenceBands}}"
+              reference-bands="{{showHeightGuide || guideConfirmMode ? referenceBands : []}}"
+              visual-guides="{{isLateral && showVisualGuides ? visualGuides : []}}"
               debug-enabled="{{debugEnabled}}"
               interaction-blocked="{{dialogOpen || infoOpen}}"
               touch-disabled="{{preparingView}}"
@@ -134,7 +152,7 @@
               <text class="legend-text">参考区域</text>
             </view>
           </view>
-          <text class="stage-status-text" aria-live="polite">{{preparingView ? '正在准备另一面…' : guideConfirmMode ? '蓝色区域为' + guideSourceLabel + '皮疹高度参考' : loading ? '正在计算参考区域…' : debugEnabled ? '坐标调试中' : resultMode ? selected ? '再次点击标签返回全部' : '点击两侧标签可单独查看' : phase === 'review' ? '标注已确认' : mode === 'draw' ? '轻触取点 · 双指可缩放' : '可新增范围或完成标注'}}</text>
+          <text class="stage-status-text" aria-live="polite">{{preparingView ? '正在准备另一面…' : guideConfirmMode ? (referenceBands.length ? guideSourceLabel + '皮疹高度参考' : '请选择标注方式') : loading ? '正在计算参考区域…' : debugEnabled ? '坐标调试中' : resultMode ? selected ? '再次点击标签返回全部' : '点击两侧标签可单独查看' : phase === 'review' ? '标注已确认' : mode === 'draw' ? '轻触取点 · 双指可缩放' : '可新增范围或完成标注'}}</text>
         </view>
       </view>
 
@@ -142,7 +160,7 @@
       <view class="inspector-panel">
         <!-- 新流程阶段 1 & 阶段 2：跨面高度引导线确认 / 选择标注方式专属面板 -->
         <block wx:if="{{guideConfirmMode}}">
-          <view wx:if="{{guideStep === 'confirm'}}" class="guide-panel">
+          <view wx:if="{{guideStep === 'confirm' && guideAdjustable}}" class="guide-panel">
             <view class="guide-head">
               <text class="guide-title">确认{{guideTargetLabel}}高度参考线</text>
               <text class="guide-desc">蓝色区域为{{guideSourceLabel}}已标注皮疹的对应高度，方便对齐前后位置</text>
@@ -157,13 +175,13 @@
           <view wx:else class="guide-panel">
             <view class="guide-head">
               <text class="guide-title">选择{{guideTargetLabel}}标注方式</text>
-              <text class="guide-desc">蓝色参考线已锁定，{{guideSourceLabel}}原有标注将完整保留</text>
+              <text wx:if="{{referenceBands.length}}" class="guide-desc">{{guideSourceLabel}}高度参考线可用于辅助放置</text>
             </view>
             <view class="guide-choice-list">
               <view class="guide-choice-card" hover-class="ui-hover-secondary" aria-role="button" bindtap="chooseGuideManual">
                 <view class="guide-choice-main">
                   <text class="guide-choice-title">手动标注</text>
-                  <text class="guide-choice-sub">对照蓝色参考线，在{{guideTargetLabel}}人体图上逐点圈选</text>
+                  <text class="guide-choice-sub">在{{guideTargetLabel}}人体图上逐点圈选</text>
                 </view>
                 <text class="guide-choice-arrow">›</text>
               </view>
@@ -178,13 +196,13 @@
           </view>
 
           <view class="ui-sticky-footer annotate-footer">
-            <view wx:if="{{guideStep === 'confirm'}}" class="footer-row is-two">
+            <view wx:if="{{guideStep === 'confirm' && guideAdjustable}}" class="footer-row is-two">
               <button class="ui-btn ui-btn-secondary btn-two-left" hover-class="ui-hover-secondary" bindtap="cancelGuideConfirm">取消</button>
               <button class="ui-btn ui-btn-primary btn-two-right" hover-class="ui-hover-primary" bindtap="confirmGuideHeight">确认引导线高度</button>
             </view>
-            <view wx:else class="footer-row is-two">
-              <button class="ui-btn ui-btn-secondary btn-two-left" hover-class="ui-hover-secondary" bindtap="backToGuideConfirm">返回上一步</button>
-              <button class="ui-btn ui-btn-secondary btn-two-right" hover-class="ui-hover-secondary" bindtap="cancelGuideConfirm">取消</button>
+            <view wx:else class="footer-row {{guideAdjustable ? 'is-two' : ''}}">
+              <button class="ui-btn ui-btn-secondary btn-two-left" hover-class="ui-hover-secondary" wx:if="{{guideAdjustable}}" bindtap="backToGuideConfirm">返回上一步</button>
+              <button class="ui-btn ui-btn-secondary {{guideAdjustable ? 'btn-two-right' : 'ui-btn-block'}}" hover-class="ui-hover-secondary" bindtap="cancelGuideConfirm">取消</button>
             </view>
           </view>
         </block>
@@ -292,12 +310,10 @@
             </view>
           </view>
 
-          <!-- 入口 1：单面已标时的轻量接力提示条（不占底栏，两面均已标时自动隐藏） -->
-          <view wx:if="{{showRelayBanner}}" class="relay-banner">
-            <text class="relay-text">皮疹延伸至{{oppositeViewLabel}}？</text>
-            <view class="relay-btn" hover-class="ui-hover-secondary" aria-role="button" bindtap="openSupplementSheet">补充{{oppositeViewLabel}}标注</view>
+          <view wx:if="{{phase === 'editing' && !guideConfirmMode && (aiAllowed || referenceBands.length)}}" class="ui-view-quick-actions">
+            <button wx:if="{{aiAllowed}}" class="ui-btn ui-btn-secondary ui-btn-sm" bindtap="addPhoto">添加照片</button>
+            <button wx:if="{{referenceBands.length}}" class="ui-btn ui-btn-secondary ui-btn-sm" bindtap="toggleHeightGuide">{{showHeightGuide ? '隐藏高度线' : '显示高度线'}}</button>
           </view>
-
           <!-- 结果态：选中单个皮节时的快捷工具条（放大区域 ↔ 回到全身 双向切换） -->
           <view wx:if="{{resultMode && selected}}" class="selected-bar">
             <text class="selected-bar-text ui-num">{{selectedName}} · {{selectedRatio}}</text>
@@ -325,15 +341,15 @@
           <!-- 圈选态：手机端单行轻指标条 + 宽屏两列 KPI 卡 -->
           <block wx:if="{{!resultMode}}">
             <view class="phone-kpi-strip">
-              <text class="phone-kpi-text ui-num">已完成 {{frontCount + backCount}} 片{{mode === 'draw' ? ' · 当前 ' + pointCount + ' 点' : ''}}</text>
+              <text class="phone-kpi-text ui-num">已完成 {{totalCount}} 片{{mode === 'draw' ? ' · 当前 ' + pointCount + ' 点' : ''}}</text>
               <text class="phone-kpi-sub">{{mode === 'draw' ? '满 3 点可闭合' : phase === 'review' ? '已确认' : '可新增或完成'}}</text>
             </view>
             <view class="kpi-grid">
               <view class="kpi-card">
                 <text class="kpi-label">已完成片数</text>
                 <view class="kpi-value-row">
-                  <text class="kpi-num ui-num">{{frontCount + backCount}}</text>
-                  <text class="kpi-sub ui-num">正 {{frontCount}} · 背 {{backCount}}</text>
+                  <text class="kpi-num ui-num">{{totalCount}}</text>
+                  <text class="kpi-sub ui-num">正 {{frontCount}} · 背 {{backCount}} · 侧 {{sideCount}}</text>
                 </view>
               </view>
               <view class="kpi-card">
@@ -356,7 +372,7 @@
             <!-- 入口 2（宽屏端）：切换到空面时的友好空态引导 -->
             <view wx:if="{{completedCount === 0}}" class="empty-view-card">
               <text class="empty-title">{{viewLabel}}暂无标注记录</text>
-              <text class="empty-desc">可先对齐对侧高度参考线，再补充当前面标注，系统将自动合并统计。</text>
+              <text class="empty-desc">可使用手动圈选或当前角度的照片补充标注。</text>
               <view class="empty-view-actions">
                 <button class="ui-btn ui-btn-secondary empty-view-btn" hover-class="ui-hover-secondary" bindtap="openCurrentViewGuide" disabled="{{loading || openingPlacement || dialogOpen || infoOpen}}">补充{{viewLabel}}标注</button>
               </view>
@@ -464,7 +480,7 @@
               class="ui-btn ui-btn-primary btn-primary-grow"
               hover-class="ui-hover-primary"
               bindtap="finish"
-              disabled="{{(!frontCount && !backCount) || debugEnabled || dialogOpen}}"
+              disabled="{{!totalCount || debugEnabled || dialogOpen}}"
             >完成标注</button>
           </view>
 
@@ -492,14 +508,16 @@
         <view>CC BY-SA 4.0；派生图谱以相同许可提供。原作者未对本项目作背书。</view>
         <text user-select="{{true}}" class="source-url">{{source.sourceUrl}}</text>
         <button class="ui-btn ui-btn-secondary ui-btn-sm copy" hover-class="ui-hover-secondary" data-id="source" bindtap="copySource">复制作品来源链接</button>
-        <text user-select="{{true}}" class="source-url">https://commons.wikimedia.org/wiki/File:Dermatomes_labeled,_male_back_3d-shaded.svg</text>
-        <button class="ui-btn ui-btn-secondary ui-btn-sm copy" hover-class="ui-hover-secondary" data-id="backSource" bindtap="copySource">复制背面作品来源链接</button>
+        <text wx:if="{{!isLateral}}" user-select="{{true}}" class="source-url">https://commons.wikimedia.org/wiki/File:Dermatomes_labeled,_male_back_3d-shaded.svg</text>
+        <button wx:if="{{!isLateral}}" class="ui-btn ui-btn-secondary ui-btn-sm copy" hover-class="ui-hover-secondary" data-id="backSource" bindtap="copySource">复制背面作品来源链接</button>
         <text user-select="{{true}}" class="source-url">https://creativecommons.org/licenses/by-sa/4.0/</text>
         <button class="ui-btn ui-btn-secondary ui-btn-sm copy" hover-class="ui-hover-secondary" data-id="license" bindtap="copySource">复制图谱许可链接</button>
-        <view class="info-paragraph">修改：提取原矢量填充路径、采样曲线、正背独立配准、适配当前人体并排除未配置表面；补充来自原图的面部及可见足部区域。{{source.coverageNote}}</view>
+        <view wx:if="{{isLateral}}" class="info-paragraph">{{source.coverageNote}}</view>
+        <view wx:else class="info-paragraph">修改：提取原矢量填充路径、采样曲线、正背独立配准、适配当前人体并排除未配置表面；补充来自原图的面部及可见足部区域。{{source.coverageNote}}</view>
         <view class="info-title">人体素材</view>
-        <view>Šlomo · Human body with blank labels.svg · CC0 1.0。整理为独立正背面并统一留白，保留原比例。</view>
-        <view class="info-copy-row">
+        <view wx:if="{{isLateral}}">人体轮廓使用注册的 v2.1 侧面腰腹模板。</view>
+        <view wx:else>Šlomo · Human body with blank labels.svg · CC0 1.0。整理为独立正背面并统一留白，保留原比例。</view>
+        <view wx:if="{{!isLateral}}" class="info-copy-row">
           <button class="ui-btn ui-btn-secondary ui-btn-sm copy" hover-class="ui-hover-secondary" data-id="body" bindtap="copySource">复制人体来源链接</button>
           <button class="ui-btn ui-btn-secondary ui-btn-sm copy" hover-class="ui-hover-secondary" data-id="bodyLicense" bindtap="copySource">复制人体许可链接</button>
         </view>

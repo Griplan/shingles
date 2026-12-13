@@ -361,3 +361,26 @@ button::after {
     padding: 12px 20px calc(14px + env(safe-area-inset-bottom));
   }
 }
+
+.ui-side-controls,
+.ui-view-quick-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ui-side-controls {
+  justify-content: center;
+  padding: 4px 8px;
+}
+.ui-side-controls .ui-segmented-item {
+  min-height: 32px;
+  padding: 3px 12px;
+}
+.ui-side-review {
+  color: #596974;
+  font-size: 11px;
+}
+.ui-view-quick-actions button {
+  margin: 0;
+}

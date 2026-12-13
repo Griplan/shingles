@@ -10,21 +10,34 @@
       <view class="stage-switch-row">
         <view class="ui-segmented view-segmented">
           <view
-            class="ui-segmented-item view-tab {{view === 'front' ? 'is-active' : ''}} {{(confirmed || dragging || calculating) ? 'is-disabled' : ''}}"
+            class="ui-segmented-item view-tab {{view === 'front' ? 'is-active' : ''}} {{(confirmed || editingSaved || dragging || calculating) ? 'is-disabled' : ''}}"
             hover-class="ui-hover-subtle"
             aria-role="button"
             data-view="front"
             catchtap="switchView"
           >正面</view>
           <view
-            class="ui-segmented-item view-tab {{view === 'back' ? 'is-active' : ''}} {{(confirmed || dragging || calculating) ? 'is-disabled' : ''}}"
+            class="ui-segmented-item view-tab {{view === 'back' ? 'is-active' : ''}} {{(confirmed || editingSaved || dragging || calculating) ? 'is-disabled' : ''}}"
             hover-class="ui-hover-subtle"
             aria-role="button"
             data-view="back"
             catchtap="switchView"
           >背面</view>
+            <view class="ui-segmented-item view-tab {{(confirmed || editingSaved || dragging || calculating) ? 'is-disabled' : ''}} {{isLateral ? 'is-active' : ''}}"
+              aria-role="button" aria-pressed="{{isLateral}}" data-view="lateral" catchtap="switchView">侧面</view>
         </view>
       </view>
+          <view wx:if="{{isLateral}}" class="ui-side-controls">
+            <view class="ui-segmented">
+              <view class="ui-segmented-item {{view === 'left_lateral_torso' ? 'is-active' : ''}}"
+                aria-role="button" aria-pressed="{{view === 'left_lateral_torso'}}" data-view="left_lateral_torso" catchtap="switchView">左侧</view>
+              <view class="ui-segmented-item {{view === 'right_lateral_torso' ? 'is-active' : ''}}"
+                aria-role="button" aria-pressed="{{view === 'right_lateral_torso'}}" data-view="right_lateral_torso" catchtap="switchView">右侧</view>
+            </view>
+            <text wx:if="{{sidePending}}" class="ui-side-review">侧面草案 · 待医审</text>
+            <view wx:if="{{visualGuides.length}}" class="ui-top-pill" aria-role="button"
+              aria-pressed="{{showVisualGuides}}" catchtap="toggleVisualGuides">{{showVisualGuides ? '隐藏参考线' : '显示参考线'}}</view>
+          </view>
 
       <!-- 中间纯净画布区：严格保留 .body-canvas-slot 与 .overlay 零 padding/border -->
       <view class="stage-canvas-frame">
@@ -35,7 +48,7 @@
 
         <view wx:if="{{!viewport && !error}}" class="stage-loading">正在准备人体画布…</view>
 
-        <view wx:if="{{preparedReady && transform && !confirmed}}" class="overlay">
+        <view wx:if="{{preparedReady && transform}}" class="overlay">
           <placement-overlay
             id="placement-preview"
             class="placement-canvas-instance"
@@ -43,11 +56,14 @@
             draft-id="{{draftId}}"
             transform="{{transform}}"
             viewport="{{viewport}}"
-            reference-bands="{{referenceBands}}"
+            reference-bands="{{showHeightGuide ? referenceBands : []}}"
+              visual-guides="{{isLateral && showVisualGuides ? visualGuides : []}}"
+            annotation="{{layer}}"
             revision="{{revision}}"
             layout-revision="{{layoutRevision}}"
             interaction-key="{{interactionKey}}"
-            disabled="{{dialog || !!error}}"
+            confirmed="{{confirmed}}"
+            disabled="{{confirmed || dialog || !!error}}"
             bind:placementdrag="onDrag"
             bind:renderstate="onOverlayReady"
           ></placement-overlay>
@@ -59,7 +75,7 @@
           <text class="lesion-key"></text>
           <text>橙色：待放置轮廓</text>
         </view>
-        <text class="stage-bottom-hint">{{calculating ? '正在计算参考区域，标注已保存…' : confirmed ? '位置已确认，已保存' : '拖动轮廓调整位置'}}</text>
+        <text class="stage-bottom-hint">{{calculating ? (confirmed ? '正在计算参考区域…' : '正在检查范围…') : confirmed ? '位置已确认，已保存' : '拖动轮廓调整位置'}}</text>
       </view>
     </view>
 
@@ -67,6 +83,14 @@
     <view class="placement-inspector">
       <scroll-view class="placement-scroll" scroll-y enhanced show-scrollbar="{{false}}">
         <view class="placement-scroll-inner">
+          <view wx:if="{{!confirmed && referenceBands.length}}" class="ui-view-quick-actions">
+            <button class="ui-btn ui-btn-secondary ui-btn-sm" aria-pressed="{{showHeightGuide}}" bindtap="toggleHeightGuide">{{showHeightGuide ? '隐藏高度线' : '显示高度线'}}</button>
+            <block wx:if="{{showHeightGuide && heightAdjustable}}">
+              <button class="ui-btn ui-btn-secondary ui-btn-sm" data-direction="up" bindtap="nudgeHeightGuide">上移</button>
+              <button class="ui-btn ui-btn-secondary ui-btn-sm" data-direction="down" bindtap="nudgeHeightGuide">下移</button>
+              <button wx:if="{{heightOffset}}" class="ui-btn ui-btn-secondary ui-btn-sm" data-direction="reset" bindtap="nudgeHeightGuide">复位</button>
+            </block>
+          </view>
           <button
             class="focus-tool-btn {{focusBounds ? 'is-focused' : ''}}"
             hover-class="ui-hover-secondary"

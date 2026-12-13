@@ -1,5 +1,5 @@
 import { AnnotationBasis } from "./annotation";
-import { BodyView, NormalizedPoint, NormalizedRect } from "./dermatome";
+import { ClinicalView, NormalizedPoint, NormalizedRect } from "./dermatome";
 import { PHOTO_SPACE } from "./ai";
 
 export const BODY_SPACE = "body_template_normalized_v1" as const;
@@ -23,7 +23,7 @@ export interface PreparedPhotoGeometry {
 }
 /** Similarity transform in original-photo pixel -> body logical units. */
 export interface PlacementTransform {
-  readonly target: AnnotationBasis & { readonly view: BodyView };
+  readonly target: AnnotationBasis & { readonly view: ClinicalView };
   readonly translation: NormalizedPoint;
   /** Original-image pixel center; never body coordinates. */
   readonly photoCenter: NormalizedPoint;

@@ -1,3 +1,5 @@
+import {drawVisualGuides} from "./visual-guide-render";
+import type {VisualGuide} from "../../types/visual-guides";
 import { BodyModelConfig, BodyRegion, CanvasPoint, DebugPoint, PathCommand, ViewportTransform } from "../../types/dermatome";
 import { projectDebugPoint } from "../../utils/body-debug";
 import { AnnotationLayer } from "../../types/annotation";
@@ -29,6 +31,7 @@ export function drawBody(
   atlas: AtlasLayer | null = null,
   atlasOpacity?: ReadonlyMap<string,number>,
   referenceBands?: readonly HeightReferenceBand[] | null,
+  visualGuides:readonly VisualGuide[] = [],
 ): CanvasPoint | null {
   const {visual,view}=model;
   ctx.clearRect(0, 0, viewport.viewportWidth, viewport.viewportHeight);
@@ -79,6 +82,7 @@ export function drawBody(
   } finally { ctx.restore(); }
   drawHeightReferenceBands(ctx,viewport,model,referenceBands);
   drawAtlas(ctx,viewport,model,atlas,atlasOpacity);
+  drawVisualGuides(ctx,viewport,visualGuides);
   drawLesions(ctx,viewport,model,annotation);
   // 此处已恢复到CSS坐标，十字保持7 CSS px，不随放大变粗/变大。
   const marker=projectDebugPoint(debugPoint,model,viewport);

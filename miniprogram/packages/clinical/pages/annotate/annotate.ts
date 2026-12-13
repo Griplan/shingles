@@ -1,12 +1,15 @@
+import {lateralMetadata} from "../../data/lateral-metadata";
+import {LATERAL_REGIONS,LATERAL_SOURCE} from "../../data/lateral-atlas.generated";
+import type {LateralMetadata,VisualGuide} from "../../../../types/visual-guides";
 import {canUseDeveloperTools} from "../../../../config/environment";
 import { canMatchReference } from "../../../../config/development";
 import { canUseAI } from "../../../../config/ai";
-import { clearCrossViewGuide, extractOppositeHeightBands, getCrossViewGuide, HeightReferenceBand, setCrossViewGuide } from "../../../../utils/cross-view-reference";
-import { matchingSession, coverageText } from "../../state/matching-session";
-import { annotationSession, SessionAction, sessionToken } from "../../../../state/annotation-session";
+import { clearCrossViewGuide, extractOppositeHeightBands, referenceBandsFor, shiftHeightBands, HeightReferenceBand, setCrossViewGuide } from "../../../../utils/cross-view-reference";
+import { matchingSession, coverageText, responseForView } from "../../state/matching-session";
+import { annotationSession, SessionAction, sessionToken, completedAnnotations, hasAnnotationDraft } from "../../../../state/annotation-session";
 import { AnnotationLayer, AnnotationPointEvent, AnnotationSession, AnnotationToken } from "../../../../types/annotation";
-import { BodyView, DebugProbe, NormalizedRect, ViewportTransform } from "../../../../types/dermatome";
-import { getBodyModel } from "../../../../data/body-models";
+import { BODY_VIEWS, bodyViewLabel, isLateralView, LATERAL_VIEWS, LateralView, resolveBodyView, ClinicalView, DebugProbe, NormalizedRect, ViewportTransform } from "../../../../types/dermatome";
+import { getBodyModel } from "../../../../data/clinical-body-models";
 
 import { ATLAS_MANIFEST, ATLAS_REGIONS } from "../../data/atlas.generated";
 import { AtlasLayer } from "../../../../types/atlas";
@@ -16,21 +19,21 @@ import { requestTiming } from "../../../../services/api";
 import { EXPERIENCE } from "../../../../config/experience";
 import {placementSession} from "../../state/placement-session";
 import {consumePlacementView} from "../../state/placement-navigation";
-interface PageLife { active:boolean; sequence:number; request:number; viewport?:ViewportTransform; viewportView?:BodyView; sceneKey?:string;
+interface PageLife { meta?:LateralMetadata; active:boolean; sequence:number; request:number; viewport?:ViewportTransform; viewportView?:ClinicalView; sceneKey?:string;
   layoutKey?:string; started?:number; metrics?:Record<string,unknown>; canvasRetryScene?:number }
 const emptyRail=():LabelRail=>({items:[],height:0,overflow:false});
 const lives=new WeakMap<object,PageLife>();
 Page({
-  data:{resultMode:false,loading:false,matchStatus:"idle",matchMessage:"",scope:"",selected:"",selectedName:"",selectedRatio:"",
+  data:{showHeightGuide:true,lateralSide:"left_lateral_torso" as LateralView,isLateral:false,sidePending:true,showVisualGuides:true,visualGuides:[] as readonly VisualGuide[],sideCount:0,totalCount:0,resultMode:false,loading:false,matchStatus:"idle",matchMessage:"",scope:"",selected:"",selectedName:"",selectedRatio:"",
     candidates:[] as CandidateLabel[],leftRail:emptyRail(),rightRail:emptyRail(),unspecified:[] as CandidateLabel[],
     scopes:[] as {id:string;name:string}[],atlas:null as AtlasLayer|null,referenceBands:[] as HeightReferenceBand[],focusBounds:null as NormalizedRect|null,
     stageHeight:360,retainedViewport:null as ViewportTransform|null,isRegionZoomed:false,editableAIId:"",editableAIName:"",openingPlacement:false,coveredText:"",uncoveredText:"",coverageStatus:"",hasCoverage:false,sceneId:0,sceneReady:false,
     overlayKey:"",motionEnabled:true,overlayMs:EXPERIENCE.overlayMs,feedbackMs:EXPERIENCE.feedbackMs,infoOpen:false,preparingView:false,
-    aiAllowed:false,oppositeView:"back" as BodyView,oppositeViewLabel:"背面",showRelayBanner:false,
-    guideConfirmMode:false,guideStep:"confirm" as "confirm"|"choose",guideTargetView:"back" as BodyView,guideTargetLabel:"背面",guideSourceLabel:"正面",guideOriginView:"front" as BodyView,guideOffsetY:0,
+    aiAllowed:false,supplementTargets:[] as {view:ClinicalView;label:string}[],guideAdjustable:false,
+    guideConfirmMode:false,guideStep:"confirm" as "confirm"|"choose",guideTargetView:"back" as ClinicalView,guideTargetLabel:"背面",guideSourceLabel:"正面",guideOriginView:"front" as ClinicalView,guideOffsetY:0,
     showScopeChoices:false,showRegionChoices:false,resultSummary:"",
-    debugAllowed:false,renderError:false,source:ATLAS_MANIFEST,detailsMessage:"",performanceText:"",hasAIPlacement:false,matchingAllowed:false,matchingReady:false,openingResult:false,matchingMessage:"",sessionId:"",session:null as AnnotationSession|null,layer:null as AnnotationLayer|null,
-    view:"front" as BodyView,phase:"editing",mode:"readonly",zoomRegion:"",entryRegionId:null as string|null,
+    debugAllowed:false,renderError:false,source:ATLAS_MANIFEST as Pick<typeof ATLAS_MANIFEST,"attribution"|"sourceTitle"|"sourceUrl"|"atlasVersion"|"coverageNote">,detailsMessage:"",performanceText:"",hasAIPlacement:false,matchingAllowed:false,matchingReady:false,openingResult:false,matchingMessage:"",sessionId:"",session:null as AnnotationSession|null,layer:null as AnnotationLayer|null,
+    view:"front" as ClinicalView,phase:"editing",mode:"readonly",zoomRegion:"",entryRegionId:null as string|null,
     viewLabel:"正面",stateLabel:"准备中",pointCount:0,completedCount:0,frontCount:0,backCount:0,
     regions:[] as {id:string;label:string}[],selectedId:"",debugEnabled:false,debugText:"",
     dialogOpen:false,layoutRevision:0,error:"",message:"",modelLabel:""},
@@ -65,10 +68,10 @@ Page({
     const s=result.session,view=s.currentView,current=s.views[view],draft=current.draft;
     const entryRegionId=draft?.navigation.entryRegionId ?? current.focusRegionId ?? this.data.entryRegionId;
     const validEntry=entryRegionId&&getBodyModel(view).regions.some(r=>r.id===entryRegionId)?entryRegionId:null;
-    const hasAIPlacement=[...s.views.front.completed,...s.views.back.completed].some(p=>p.geometry || p.source?.kind==="ai_assisted");
+    const allCompleted=completedAnnotations(s),hasAIPlacement=allCompleted.some(p=>p.geometry || p.source?.kind==="ai_assisted");
     const started=Date.now(),matching=matchingSession.refresh(),allowed=canMatchReference();
     const resultMode=this.data.resultMode,guideConfirmMode=this.data.guideConfirmMode;
-    const response=allowed?matching.response:null,show=resultMode && !guideConfirmMode && s.phase==="review" && !!response;
+    const response=allowed?responseForView(matching,view):null,show=resultMode && !guideConfirmMode && s.phase==="review" && !!response;
     const scopes=current.completed.map((p,i)=>({id:p.id,name:`标注${i+1}`}));
     const scope=scopes.some(p=>p.id===this.data.scope)?this.data.scope:"";
     const ai=current.completed.filter(p=>p.source?.kind==="ai_assisted"&&p.geometry);
@@ -78,7 +81,7 @@ Page({
     let candidates:CandidateLabel[]=[],atlas:AtlasLayer|null=null,matchMessage=matching.status==="error"||matching.status==="stale"?matching.message:"";
     let matchStatus=matching.status;
     try {
-      if(show){const display=presentation(coverage?.candidates||[],ATLAS_REGIONS,view,selected);candidates=display.labels;
+      if(show&&response){const display=presentation(coverage?.candidates||[],isLateralView(view)?LATERAL_REGIONS:ATLAS_REGIONS,view,selected);candidates=display.labels;
         atlas={atlasVersion:response.identity.atlas_version,templateId:response.identity.template_id,templateVersion:response.identity.template_version,
           geometryId:response.identity.geometry_id,view,regions:display.regions,showLabels:false};}
     }catch(e){matchStatus="error";matchMessage=(e as Error).message;selected="";}
@@ -93,29 +96,40 @@ Page({
     const changed=life?.sceneKey!==sceneKey;if(life)life.sceneKey=sceneKey;
     const resultSummary=matching.status==="loading"?"正在计算参考区域…":matching.status==="error"?"匹配失败，可重试":candidates.length?`找到 ${candidates.length} 个参考区域`:"暂无匹配结果";
     const frontCount=s.views.front.completed.length,backCount=s.views.back.completed.length;
-    const singleSideAnnotated=(frontCount>0&&backCount===0)||(backCount>0&&frontCount===0);
-    const oppositeView:BodyView=frontCount>0&&backCount===0?"back":"front";
-    const showRelayBanner=resultMode&&!guideConfirmMode&&s.phase==="review"&&current.completed.length>0&&singleSideAnnotated;
-    // 阶段 1/2（引导线确认态）实时计算带微调偏移的引导带；阶段 3（手动编辑态）读取已确认的 crossViewGuide；结果展示态始终为空。
-    const confirmedGuide=getCrossViewGuide(s.sessionId,view);
+    const sideCount=allCompleted.length-frontCount-backCount;
+    const supplementTargets:{view:ClinicalView;label:string}[]=[];
+    if(resultMode&&!guideConfirmMode&&s.phase==="review"&&current.completed.length){
+      if(!frontCount)supplementTargets.push({view:"front",label:"正面"});
+      if(!backCount)supplementTargets.push({view:"back",label:"背面"});
+      if(!isLateralView(view)){
+        const missing=LATERAL_VIEWS.filter(side=>!s.views[side].completed.length);
+        const side=missing.includes(this.data.lateralSide)?this.data.lateralSide:missing[0];
+        if(side)supplementTargets.push({view:side,label:"侧面"});
+      }
+    }
+    const mapping=life?.meta?.body_y_mapping;
+    const originBands=guideConfirmMode?extractOppositeHeightBands(s,view,0,mapping,this.data.guideOriginView):[];
+    const guideBands=guideConfirmMode&&!originBands.length?extractOppositeHeightBands(s,view,0,mapping):originBands;
+    const guideSource=guideBands[0]?.sourceView;
+    const guideAdjustable=!!guideSource&&!isLateralView(guideSource)&&!isLateralView(view);
     const referenceBands=guideConfirmMode
-      ? extractOppositeHeightBands(s,view,this.data.guideOffsetY)
-      : (!resultMode && s.phase==="editing" && confirmedGuide ? confirmedGuide.bands : []);
+      ? (guideAdjustable&&this.data.guideOffsetY?shiftHeightBands(guideBands,this.data.guideOffsetY):guideBands)
+      : (!resultMode && s.phase==="editing" ? referenceBandsFor(s,view,mapping) : []);
     const showScopeChoices=resultMode&&!guideConfirmMode&&scopes.length>1;
     const showRegionChoices=!resultMode&&!guideConfirmMode&&current.completed.length>1;
-    const layoutKey=JSON.stringify([resultMode,guideConfirmMode,this.data.guideStep,candidates.length>0,current.completed.length===0,showRelayBanner,showScopeChoices,showRegionChoices,!!selected]);
+    const layoutKey=JSON.stringify([resultMode,guideConfirmMode,this.data.guideStep,candidates.length>0,current.completed.length===0,!!supplementTargets.length,showScopeChoices,showRegionChoices,!!selected]);
     const layoutChanged=!!life&&life.layoutKey!==undefined&&life.layoutKey!==layoutKey;
     if(life)life.layoutKey=layoutKey;
-    const patch={debugAllowed:canUseDeveloperTools(),...(!canUseDeveloperTools()?{debugEnabled:false}:{}),aiAllowed:canUseAI(),oppositeView,oppositeViewLabel:oppositeView==="front"?"正面":"背面",showRelayBanner,referenceBands,editableAIId:target?.id||"",editableAIName:target?`调整图片标注 ${current.completed.indexOf(target)+1} 的位置`:"",hasAIPlacement,resultMode,matchingAllowed:allowed,matchingReady:matching.status==="ready",matchingMessage:"",error:"",session:s,view,phase:s.phase,viewLabel:view==="front"?"正面":"背面",
+    const patch={debugAllowed:canUseDeveloperTools(),...(!canUseDeveloperTools()?{debugEnabled:false}:{}),aiAllowed:canUseAI(),supplementTargets,guideAdjustable,guideSourceLabel:guideSource?bodyViewLabel(guideSource):"",referenceBands,editableAIId:target?.id||"",editableAIName:target?`调整图片标注 ${current.completed.indexOf(target)+1} 的位置`:"",hasAIPlacement,resultMode,matchingAllowed:allowed,matchingReady:matching.status==="ready",matchingMessage:"",error:"",session:s,view,phase:s.phase,viewLabel:bodyViewLabel(view),isLateral:isLateralView(view),...(isLateralView(view)?{lateralSide:view}:{}),
       layer:{...sessionToken(s),completed:show&&scope?current.completed.filter(p=>p.id===scope):current.completed,draft,
         selectedId:show?null:current.selectedId,fillMode:atlas?"outline" as const:"filled" as const},
       mode:!guideConfirmMode && s.phase==="editing" && draft?"draw":"readonly",zoomRegion:current.focusRegionId||"",
       entryRegionId:validEntry,pointCount:draft?.vertices.length||0,completedCount:current.completed.length,
-      frontCount,backCount,
+      frontCount,backCount,sideCount,totalCount:allCompleted.length,source:isLateralView(view)?LATERAL_SOURCE:ATLAS_MANIFEST,
       selectedId:current.selectedId||"",regions:current.completed.map((p,i)=>({id:p.id,label:p.source?.kind==="ai_assisted"?`图片标注 ${i+1}`:`区域 ${i+1}`})),
       showScopeChoices,showRegionChoices,resultSummary,
-      stateLabel:guideConfirmMode?"高度参考对齐":resultMode?"参考结果":s.phase==="review"?"确认范围":draft?"圈选范围":"标注管理",
-      modelLabel:`${s.basis.templateId} / ${s.basis.templateVersion}`,message,
+      stateLabel:guideConfirmMode?(guideAdjustable&&this.data.guideStep==="confirm"?"高度参考对齐":"补充标注"):resultMode?"参考结果":s.phase==="review"?"确认范围":draft?"圈选范围":"标注管理",
+      modelLabel:`${sessionToken(s).basis.templateId} / ${sessionToken(s).basis.templateVersion}`,message,
       loading:matching.status==="loading",matchStatus,matchMessage,scope,scopes,selected,candidates,atlas,overlayKey,
       selectedName:candidate?`${candidate.name} · ${sideName(candidate.side)}`:"",selectedRatio:candidate?.ratio||"",
       leftRail,rightRail,unspecified:candidates.filter(c=>screenSide(c.side,view)==="unspecified"),
@@ -128,7 +142,11 @@ Page({
     const changedPatch:Record<string,unknown>={};
     for(const key of Object.keys(patch)){const value=(patch as Record<string,unknown>)[key];
       if(JSON.stringify((this.data as Record<string,unknown>)[key])!==JSON.stringify(value))changedPatch[key]=value;}
+    const needsMapping=view==="front"&&sideCount>0&&!life?.meta;
+    const loadGuides=(view!==this.data.view||!this.data.session||sideCount!==this.data.sideCount) && (isLateralView(view)||needsMapping);
+    if(view!==this.data.view)changedPatch.visualGuides=[];
     if(Object.keys(changedPatch).length)this.setData(changedPatch);
+    if(loadGuides)void this.loadVisualGuides(view);
     if(life && changed)life.metrics={...life.metrics,prepareMs:Date.now()-started};
   },
   act(action:SessionAction,token?:AnnotationToken) {
@@ -180,11 +198,30 @@ Page({
       success:r=>{if(current()){this.setData({dialogOpen:false});if(r.confirm)this.act({type:"delete",id:selected.id},token);}},
       complete:()=>{if(current())this.setData({dialogOpen:false});}});
   },
+  async loadVisualGuides(view:ClinicalView){
+    const life=lives.get(this);
+    try{
+      const meta=await lateralMetadata();
+      if(!life||lives.get(this)!==life||this.data.view!==view)return;
+      life.meta=meta;
+      if(isLateralView(view))this.setData({visualGuides:meta.guides[view],sidePending:meta.pendingReview});
+      this.syncSession();
+    }catch{/* 正常显示人体及已保存标注。 */}
+  },
+  toggleVisualGuides(){this.setData({showVisualGuides:!this.data.showVisualGuides});},
+  toggleHeightGuide(){this.setData({showHeightGuide:!this.data.showHeightGuide});},
   switchView(event:WechatMiniprogram.TouchEvent) {
-    const view:unknown=event.currentTarget.dataset.view;
-    if((view!=="front" && view!=="back") || this.data.dialogOpen || this.data.infoOpen)return;
+    const view=resolveBodyView(event.currentTarget.dataset.view,this.data.lateralSide);
+    if(view)this.chooseView(view);
+  },
+  chooseView(view:ClinicalView) {
+    if(this.data.dialogOpen || this.data.infoOpen)return;
+    if(this.data.guideConfirmMode){
+      if(this.data.isLateral&&isLateralView(view)&&view!==this.data.view)void this.enterGuideConfirm(view);
+      return;
+    }
     if(view===this.data.view){const life=lives.get(this);if(life && this.data.preparingView){life.sequence++;this.setData({preparingView:false});}return;}
-    const switchTo=async(resolution?:"close"|"discard",token?:AnnotationToken)=>{
+    const switchTo=async(resolution?:"close"|"discard"|"preserve",token?:AnnotationToken)=>{
       const life=lives.get(this);if(!life)return;const seq=++life.sequence;
       this.setData({preparingView:true});
       const canvas=typeof this.selectComponent==="function"?this.selectComponent("#work-canvas"):null;
@@ -194,8 +231,9 @@ Page({
       if(!ready){this.setData({message:"另一面人体尚未就绪，请稍后重试"});return;}
       this.setData({scope:"",selected:"",debugText:"",focusBounds:null,retainedViewport:null,isRegionZoomed:false});this.act({type:"switch",view,resolution},token);
     };
-    if(this.data.pointCount)this.ask(["继续当前绘制","放弃草稿并切换","闭合有效区域后切换"],(index,token)=>{
-      if(index===1)switchTo("discard",token);else if(index===2)switchTo("close",token);
+    if(isLateralView(view)||this.data.isLateral){void switchTo("preserve");return;}
+    if(this.data.pointCount)this.ask(["继续当前绘制","放弃草稿并切换","闭合有效区域后切换","保留草稿并切换"],(index,token)=>{
+      if(index===1)switchTo("discard",token);else if(index===2)switchTo("close",token);else if(index===3)switchTo("preserve",token);
     });else switchTo();
   },
   fullBody() {if(!lives.get(this)?.active || this.data.dialogOpen || this.data.infoOpen || this.data.preparingView)return;
@@ -205,7 +243,7 @@ Page({
     this.setData({focusBounds:null,retainedViewport:null,isRegionZoomed:false});if(this.data.entryRegionId)this.act({type:"focus",regionId:this.data.entryRegionId});},
   finish() {
     if(this.data.debugEnabled || this.data.dialogOpen || this.data.infoOpen)return;
-    if(!this.data.frontCount && !this.data.backCount){this.setData({message:"至少闭合一片有效区域后才能完成标注"});return;}
+    if(!this.data.totalCount){this.setData({message:"至少闭合一片有效区域后才能完成标注"});return;}
     if(this.data.pointCount)this.ask(["继续绘制当前草稿","放弃草稿后完成标注","取消此次完成操作"],(index,token)=>{
       if(index===1)return this.reviewAndMatch(token,true);
     });else return this.reviewAndMatch();
@@ -244,11 +282,10 @@ Page({
       fail:()=>{if(lives.get(this)===life&&life.active)this.setData({openingPlacement:false,message:"放置页面未能打开，原标注保留"});}});
   },
   /** 阶段 1：触发补充另一面 → 翻转人体到目标面并进入“引导线高度确认态” */
-  async enterGuideConfirm(targetView:BodyView){
+  async enterGuideConfirm(targetView:ClinicalView){
     const life=lives.get(this),s=this.data.session;
     if(!life?.active||!s||this.data.loading||this.data.dialogOpen||this.data.infoOpen||this.data.preparingView||this.data.debugEnabled)return;
-    const sourceView:BodyView=targetView==="front"?"back":"front";
-    const originView=s.currentView;
+    const originView=this.data.guideConfirmMode?this.data.guideOriginView:s.currentView;
     if(s.currentView!==targetView){
       const seq=++life.sequence;
       this.setData({preparingView:true});
@@ -262,35 +299,40 @@ Page({
     }
     this.setData({
       guideConfirmMode:true,guideStep:"confirm",guideTargetView:targetView,
-      guideTargetLabel:targetView==="front"?"正面":"背面",
-      guideSourceLabel:sourceView==="front"?"正面":"背面",
+      guideTargetLabel:bodyViewLabel(targetView),
       guideOriginView:originView,guideOffsetY:0,
       selected:"",scope:"",focusBounds:null,retainedViewport:null,isRegionZoomed:false,
     });
     this.syncSession();
   },
-  openSupplementSheet(){void this.enterGuideConfirm(this.data.oppositeView);},
-  openCurrentViewGuide(){void this.enterGuideConfirm(this.data.view);},
+  openSupplementSheet(event:WechatMiniprogram.TouchEvent){
+    const target=this.data.supplementTargets.find(option=>option.view===event.currentTarget.dataset.view);
+    if(target)return this.enterGuideConfirm(target.view);
+  },
+  openCurrentViewGuide(){return this.enterGuideConfirm(this.data.view);},
   nudgeGuideUp(){if(!this.data.guideConfirmMode)return;const next=Math.max(-0.25,Number((this.data.guideOffsetY-0.015).toFixed(4)));this.setData({guideOffsetY:next});this.syncSession();},
   nudgeGuideDown(){if(!this.data.guideConfirmMode)return;const next=Math.min(0.25,Number((this.data.guideOffsetY+0.015).toFixed(4)));this.setData({guideOffsetY:next});this.syncSession();},
   resetGuideOffset(){if(!this.data.guideConfirmMode)return;this.setData({guideOffsetY:0});this.syncSession();},
-  /** 阶段 2：用户点击“确认引导线高度” → 持久化 crossViewGuide 并切换为方式选择卡片 */
   confirmGuideHeight(){
-    const s=this.data.session;if(!s||!this.data.guideConfirmMode)return;
-    const targetView=this.data.guideTargetView,sourceView:BodyView=targetView==="front"?"back":"front";
-    const bands=extractOppositeHeightBands(s,targetView,this.data.guideOffsetY);
-    setCrossViewGuide({sessionId:s.sessionId,targetView,sourceView,bands,offsetY:this.data.guideOffsetY});
+    if(!this.data.guideConfirmMode||!this.data.guideAdjustable)return;
     this.setData({guideStep:"choose"});
     this.syncSession();
+  },
+  rememberGuide(){
+    const s=this.data.session,bands=this.data.referenceBands,targetView=this.data.guideTargetView;
+    if(s&&bands.length)setCrossViewGuide({sessionId:s.sessionId,targetView,sourceView:bands[0].sourceView,
+      bands,offsetY:this.data.guideAdjustable?this.data.guideOffsetY:0});
+    else clearCrossViewGuide(targetView);
   },
   backToGuideConfirm(){if(!this.data.guideConfirmMode)return;this.setData({guideStep:"confirm"});this.syncSession();},
   cancelGuideConfirm(){
     const s=this.data.session,origin=this.data.guideOriginView;
+    const life=lives.get(this);if(life)life.sequence++;
     clearCrossViewGuide(this.data.guideTargetView);
     if(s&&s.currentView!==origin){
       annotationSession.dispatch(sessionToken(s),{type:"switch",view:origin});
     }
-    this.setData({guideConfirmMode:false,guideStep:"confirm",guideOffsetY:0});
+    this.setData({preparingView:false,guideConfirmMode:false,guideStep:"confirm",guideOffsetY:0});
     this.syncSession();
   },
   /** 阶段 3A：选择手动标注 → 保留对侧面全部标注，带着已确认的蓝色引导线进入目标面手动圈选 */
@@ -298,6 +340,7 @@ Page({
     const targetView=this.data.guideTargetView;
     const life=lives.get(this),s=this.data.session;
     if(!life?.active||!s||this.data.dialogOpen||this.data.infoOpen||this.data.preparingView||this.data.debugEnabled)return;
+    this.rememberGuide();
     life.request++;matchingSession.cancelPending();
     let current=s;
     if(current.phase==="review"){
@@ -318,9 +361,11 @@ Page({
     this.syncSession();
   },
   /** 阶段 3B：选择 AI 上传图片 → 保留对侧面全部标注与 crossViewGuide，跳至 ai-annotate 补充模式 */
-  chooseGuideAI(){
-    const targetView=this.data.guideTargetView;
+  chooseGuideAI(){this.rememberGuide();this.openPhoto(this.data.guideTargetView);},
+  addPhoto(){this.openPhoto(this.data.view);},
+  openPhoto(targetView:ClinicalView){
     const life=lives.get(this);if(!life?.active||this.data.loading||this.data.openingPlacement||this.data.dialogOpen||this.data.infoOpen||this.data.preparingView||this.data.debugEnabled)return;
+    if(this.data.session&&hasAnnotationDraft(this.data.session)){this.setData({message:"请先处理已有草稿，再添加照片"});return;}
     if(!canUseAI()){this.setData({message:"当前环境未开启 AI 辅助标注，请使用手动标注"});return;}
     this.setData({openingPlacement:true});
     wx.navigateTo({url:`/packages/clinical/pages/ai-annotate/ai-annotate?view=${targetView}&supplement=1`,
@@ -329,8 +374,8 @@ Page({
   async viewMatches() {
     const s=this.data.session,life=lives.get(this);
     if(!life?.active || !canMatchReference() || this.data.loading || this.data.dialogOpen || this.data.infoOpen || this.data.preparingView || this.data.debugEnabled || !s)return;
-    if(s.phase!=="review" || s.views.front.draft || s.views.back.draft){this.setData({message:"请先完成标注并处理未闭合草稿"});return;}
-    if(!s.views.front.completed.length && !s.views.back.completed.length)return;
+    if(s.phase!=="review" || BODY_VIEWS.some(view=>s.views[view]?.draft)){this.setData({message:"请先完成标注并处理未闭合草稿"});return;}
+    if(!completedAnnotations(s).length)return;
     clearCrossViewGuide();
     this.setData({resultMode:true,guideConfirmMode:false,guideStep:"confirm",guideOffsetY:0,selected:"",isRegionZoomed:false});this.syncSession();
     if(matchingSession.refresh().status==="ready")return;
@@ -365,7 +410,7 @@ Page({
       this.syncSession();
     }
   },
-  onViewportChange(e:WechatMiniprogram.CustomEvent<{view:BodyView;modelId:string;modelVersion:string;viewport:ViewportTransform}>) {
+  onViewportChange(e:WechatMiniprogram.CustomEvent<{view:ClinicalView;modelId:string;modelVersion:string;viewport:ViewportTransform}>) {
     const life=lives.get(this),d=e.detail,m=getBodyModel(this.data.view);if(!life?.active||d.view!==this.data.view||d.modelId!==m.id||d.modelVersion!==m.version)return;
     const changed=life.viewportView!==d.view || JSON.stringify(life.viewport)!==JSON.stringify(d.viewport);
     life.viewport=d.viewport;life.viewportView=d.view;
@@ -375,14 +420,14 @@ Page({
         rightRail:placeLabels(labels.filter(c=>screenSide(c.side,this.data.view)==="right"),height,d.viewport),
         ...(zoomOutReset?{isRegionZoomed:false,focusBounds:null}:{})});}
   },
-  onSceneReady(e:WechatMiniprogram.CustomEvent<{sceneId:number;view:BodyView}>) {
+  onSceneReady(e:WechatMiniprogram.CustomEvent<{sceneId:number;view:ClinicalView}>) {
     const life=lives.get(this);
     if(life?.active && e.detail.sceneId===this.data.sceneId && e.detail.view===this.data.view){
       life.canvasRetryScene=-1;
       this.setData({sceneReady:true,renderError:false,...(this.data.message==="画布正在自动恢复…"?{message:""}:{})});
     }
   },
-  onRenderError(e?:WechatMiniprogram.CustomEvent<{code?:string;sceneId?:number;view?:BodyView}>) {
+  onRenderError(e?:WechatMiniprogram.CustomEvent<{code?:string;sceneId?:number;view?:ClinicalView}>) {
     const life=lives.get(this),detail=e?.detail;
     if(!life?.active)return;
     // A queued failure from the previous matching scene must not blank the new
@@ -414,7 +459,7 @@ Page({
   swallow() {},
   toggleMotion(e:WechatMiniprogram.CustomEvent<{value:boolean}>) {this.setData({motionEnabled:!e.detail.value});this.syncSession();},
   copySource(e:WechatMiniprogram.TouchEvent) {
-    const urls:Record<string,string>={source:ATLAS_MANIFEST.sourceUrl,backSource:"https://commons.wikimedia.org/wiki/File:Dermatomes_labeled,_male_back_3d-shaded.svg",license:"https://creativecommons.org/licenses/by-sa/4.0/",body:"https://commons.wikimedia.org/wiki/File:Human_body_with_blank_labels.svg",bodyLicense:"https://creativecommons.org/publicdomain/zero/1.0/"};
+    const urls:Record<string,string>={source:this.data.source.sourceUrl,backSource:"https://commons.wikimedia.org/wiki/File:Dermatomes_labeled,_male_back_3d-shaded.svg",license:"https://creativecommons.org/licenses/by-sa/4.0/",body:"https://commons.wikimedia.org/wiki/File:Human_body_with_blank_labels.svg",bodyLicense:"https://creativecommons.org/publicdomain/zero/1.0/"};
     const key=e.currentTarget.dataset.id,url=urls[key];if(!url)return;
     wx.setClipboardData({data:url,success:()=>this.setData({detailsMessage:"链接已复制，可粘贴到浏览器访问"}),fail:()=>this.setData({detailsMessage:"复制失败，可长按说明中的地址复制"})});
   },
@@ -440,7 +485,7 @@ Page({
   onDebugProbe(event:WechatMiniprogram.CustomEvent<DebugProbe>) {
     const p=event.detail,s=this.data.session;
     if(!this.data.debugEnabled || this.data.dialogOpen || !s || p.view!==s.currentView ||
-      p.modelId!==s.basis.templateId || p.modelVersion!==s.basis.templateVersion)return;
+      p.modelId!==sessionToken(s).basis.templateId || p.modelVersion!==sessionToken(s).basis.templateVersion)return;
     this.setData({debugText:p.normalized?`标准坐标 ${p.normalized.x.toFixed(4)} / ${p.normalized.y.toFixed(4)}`:
       p.status==="unavailable"?"画布正在更新，请重试":"该位置不在人体内"});
   },

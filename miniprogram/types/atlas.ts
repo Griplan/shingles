@@ -1,7 +1,7 @@
-import { BodyView, SurfaceView, NormalizedPoint, NormalizedRect } from "./dermatome";
+import { ClinicalView, SurfaceView, NormalizedPoint, NormalizedRect } from "./dermatome";
 /** 显式闭环；每个polygon[0]外环，其后为孔洞，方向与外环相反。 */
 export interface AtlasGeometry { readonly type:"MultiPolygon"; readonly coordinates:readonly (readonly (readonly (readonly [number,number])[])[])[] }
-export interface AtlasRegion<V extends SurfaceView = BodyView> {
+export interface AtlasRegion<V extends SurfaceView = ClinicalView> {
  readonly id:string;
  /** Optional per-instance provenance for independent local surfaces. geometry is polygonGeometry. */
  readonly viewId?:V; readonly atlasId?:string; readonly regionSetId?:string;
@@ -25,7 +25,7 @@ export interface AtlasRegion<V extends SurfaceView = BodyView> {
  readonly sourceRefs:readonly string[];
  readonly sourcePathIndices:readonly number[];
  readonly registrationRefs?:readonly string[];
- readonly productionStatus:"registered_development_preview";
+ readonly productionStatus:"registered_development_preview"|"offline_review_draft";
  readonly medicalReviewStatus:"pending";
  readonly derivation:string;
 }
@@ -45,7 +45,7 @@ export interface AtlasManifest {
  readonly coverageNote:string;
  readonly contentSHA256:string;
 }
-export interface AtlasLayer<V extends SurfaceView = BodyView> {
+export interface AtlasLayer<V extends SurfaceView = ClinicalView> {
  readonly atlasVersion:string;
  readonly templateId:string;
  readonly templateVersion:string;

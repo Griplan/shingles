@@ -3,14 +3,14 @@ import {aiTransport} from "../../../../services/ai";
 import {canUseAI} from "../../../../config/ai";
 import {PhotoBox,PhotoPoint,BrushStroke} from "../../../../types/ai";
 import {getBodyRegion} from "../../../../data/body-regions";
-import {BodyView} from "../../../../types/dermatome";
+import {ClinicalView,bodyViewLabel,isBodyView} from "../../../../types/dermatome";
 import {placementSession} from "../../state/placement-session";
 import {controlledServerActive} from "../../../../config/controlled";
 import {preparePhoto,prunePhotoPreparationCache,PreparedPhoto} from "../../utils/prepare-photo";
 const DEFAULT_STRATEGY="full_image";
 const photoPicks=new WeakMap<object,{cancelled:boolean}>();
 const flows=new WeakMap<object,AIPhotoFlow>();
-const contexts=new WeakMap<object,{view:BodyView;initialRegionHint:string|null}>();
+const contexts=new WeakMap<object,{view:ClinicalView;initialRegionHint:string|null}>();
 const timers=new WeakMap<object,ReturnType<typeof setInterval>>();
 const privacy="经您同意后，照片会发送至项目后端，仅用于本次自动化图像分割以提取目标轮廓，不用于模型训练。确认轮廓并建立可独立放置的草稿后立即请求删除照片会话，取消或返回也会请求删除。当前在线测试服务按空闲期限定期回收（部署更新后为连续闲置 5 分钟），处理中不会按闲置清理。仅可使用公开授权或合成测试图片，请勿上传真实患者照片。";
 const photoPrivacy=()=>controlledServerActive()?"当前使用本机受控开发服务，仅可使用公开或合成测试图片。"+privacy:privacy;
@@ -22,11 +22,11 @@ Page({
   selecting:true,adjusting:false,working:false,previewing:false,hasResult:false,canCycle:false,failed:false,openingPlacement:false,hasPendingPlacement:false},
  onLoad(query:Record<string,string>){
   prunePhotoPreparationCache();
-  const view:BodyView=query.view==="back"?"back":"front";
-  const region=getBodyRegion(view,query.region);
+  const view:ClinicalView=isBodyView(query.view)?query.view:"front";
+  const region=view==="front"||view==="back"?getBodyRegion(view,query.region):undefined;
   const supplement=query.supplement==="1";
-  const viewLabel=view==="front"?"正面":"背面";
-  this.setData({available:canUseAI(),context:`${viewLabel}${supplement?" · 补充标注":""}`,supplementHint:supplement?`正在补充${viewLabel}标注`:''});
+  const viewLabel=bodyViewLabel(view);
+  this.setData({available:canUseAI(),context:`${viewLabel}${supplement?" · 补充标注":""}`,supplementHint:supplement?`请选择${viewLabel}角度的照片`:''});
   contexts.set(this,{view,initialRegionHint:region?.id||null});
   flows.set(this,new AIPhotoFlow(aiTransport,()=>this.syncFlow(),DEFAULT_STRATEGY,
    title=>wx.showToast({title,icon:"none"})));

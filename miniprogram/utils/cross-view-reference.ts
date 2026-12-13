@@ -1,17 +1,21 @@
 import { AnnotationSession, CompletedPolygon } from "../types/annotation";
-import { BodyModelConfig, BodyView, ViewportTransform } from "../types/dermatome";
+import { BODY_VIEWS, bodyViewLabel, isLateralView, BodyModelConfig, ClinicalView, ViewportTransform } from "../types/dermatome";
+
+import type {LateralMetadata} from "../types/visual-guides";
+
+type BodyYMapping = LateralMetadata["body_y_mapping"];
 
 export interface HeightReferenceBand {
   readonly id: string;
   readonly minY: number;
   readonly maxY: number;
-  readonly sourceView: BodyView;
+  readonly sourceView: ClinicalView;
 }
 
 export interface CrossViewGuide {
   readonly sessionId: string;
-  readonly targetView: BodyView;
-  readonly sourceView: BodyView;
+  readonly targetView: ClinicalView;
+  readonly sourceView: ClinicalView;
   readonly bands: readonly HeightReferenceBand[];
   readonly offsetY: number;
 }
@@ -35,7 +39,7 @@ function readPointY(pt: unknown): number {
   return NaN;
 }
 
-function polygonYRange(polygon: CompletedPolygon): { minY: number; maxY: number } | null {
+function readPolygonYRange(polygon: CompletedPolygon): { minY: number; maxY: number } | null {
   let minY = Infinity;
   let maxY = -Infinity;
   const pushY = (y: number) => {
@@ -55,32 +59,62 @@ function polygonYRange(polygon: CompletedPolygon): { minY: number; maxY: number 
     for (const pt of polygon.ring) pushY(readPointY(pt));
   }
   if (!Number.isFinite(minY) || !Number.isFinite(maxY) || maxY <= minY) return null;
-  return { minY: clamp01(minY), maxY: clamp01(maxY) };
+  return { minY, maxY };
 }
 
-/**
- * 提取对侧面（正面↔背面）所有已确认标注的归一化垂直高度区间。
- * 兼容 AI 放置多边形（BodyMultiPolygon 对象点 {x,y}）与手动多边形（ring）。
- */
+type YRange = NonNullable<ReturnType<typeof readPolygonYRange>>;
+const rangeCache = new WeakMap<CompletedPolygon,YRange|null>();
+const bandCache = new WeakMap<AnnotationSession,Map<string,HeightReferenceBand[]>>();
+
+function polygonYRange(polygon:CompletedPolygon):YRange|null {
+  if(!rangeCache.has(polygon))rangeCache.set(polygon,readPolygonYRange(polygon));
+  return rangeCache.get(polygon) ?? null;
+}
+
+export function canAlignHeight(source:ClinicalView,target:ClinicalView,mapping?:BodyYMapping):boolean {
+  if(source===target)return false;
+  if(!isLateralView(source)&&!isLateralView(target))return true;
+  return (source==="front"&&isLateralView(target)||target==="front"&&isLateralView(source)) &&
+    !!mapping&&Number.isFinite(mapping.offset)&&Number.isFinite(mapping.scale)&&mapping.scale>0;
+}
+
+/** Each band keeps its own confirmed polygon. The most recent usable source selects the source plane. */
 export function extractOppositeHeightBands(
-  session: AnnotationSession | null,
-  currentView: BodyView,
-  offsetY = 0,
-): HeightReferenceBand[] {
-  if (!session) return [];
-  const sourceView: BodyView = currentView === "front" ? "back" : "front";
-  const completed = session.views[sourceView]?.completed || [];
-  const shift = Number.isFinite(offsetY) ? offsetY : 0;
-  const bands: HeightReferenceBand[] = [];
-  for (const polygon of completed) {
-    const range = polygonYRange(polygon);
-    if (!range) continue;
-    const minY = clamp01(range.minY + shift);
-    const maxY = clamp01(range.maxY + shift);
-    if (maxY <= minY) continue;
-    bands.push({ id: polygon.id, minY, maxY, sourceView });
+  session:AnnotationSession|null,
+  target:ClinicalView,
+  offsetY=0,
+  mapping?:BodyYMapping,
+  sourceOverride?:ClinicalView,
+):HeightReferenceBand[] {
+  if(!session)return [];
+  const shift=Number.isFinite(offsetY)?offsetY:0;
+  const key=JSON.stringify([target,shift,mapping?.offset,mapping?.scale,sourceOverride]);
+  let cached=bandCache.get(session);
+  if(!cached){cached=new Map();bandCache.set(session,cached);}
+  const hit=cached.get(key);
+  if(hit)return hit;
+  let chosen:HeightReferenceBand[]=[];
+  let latest=-Infinity;
+  for(const source of BODY_VIEWS){
+    if((sourceOverride&&source!==sourceOverride)||!canAlignHeight(source,target,mapping))continue;
+    const project=(y:number)=>mapping&&isLateralView(target)?(y-mapping.offset)/mapping.scale:
+      mapping&&isLateralView(source)?mapping.offset+mapping.scale*y:y;
+    const clamp=mapping&&(isLateralView(target)||isLateralView(source))?(y:number)=>Math.max(0,Math.min(1,y)):clamp01;
+    const bands:HeightReferenceBand[]=[];
+    let revision=-Infinity;
+    for(const polygon of session.views[source]?.completed||[]){
+      const range=polygonYRange(polygon);
+      if(!range)continue;
+      const minY=clamp(project(range.minY)+shift),maxY=clamp(project(range.maxY)+shift);
+      if(maxY<=minY)continue;
+      revision=Math.max(revision,polygon.confirmedRevision??0);
+      bands.push({id:polygon.id,minY,maxY,sourceView:source});
+    }
+    if(revision>latest){latest=revision;chosen=bands;}
   }
-  return bands;
+  if(cached.size>=32)cached.clear();
+  cached.set(key,chosen);
+  return chosen;
 }
 
 export function shiftHeightBands(
@@ -114,14 +148,21 @@ export function setCrossViewGuide(guide: CrossViewGuide): void {
 
 export function getCrossViewGuide(
   sessionId: string | null | undefined,
-  targetView: BodyView,
+  targetView: ClinicalView,
 ): CrossViewGuide | null {
   if (!activeGuide || !sessionId) return null;
   if (activeGuide.sessionId !== sessionId || activeGuide.targetView !== targetView) return null;
   return activeGuide.bands.length ? activeGuide : null;
 }
 
-export function clearCrossViewGuide(targetView?: BodyView): void {
+/** Preserve a clinician-adjusted source and offset while recomputing from current saved geometry. */
+export function referenceBandsFor(session:AnnotationSession|null,target:ClinicalView,mapping?:BodyYMapping):HeightReferenceBand[] {
+  const guide=getCrossViewGuide(session?.sessionId,target);
+  const adjusted=guide?extractOppositeHeightBands(session,target,guide.offsetY,mapping,guide.sourceView):[];
+  return adjusted.length?adjusted:extractOppositeHeightBands(session,target,0,mapping);
+}
+
+export function clearCrossViewGuide(targetView?: ClinicalView): void {
   if (!targetView || activeGuide?.targetView === targetView) {
     activeGuide = null;
   }
@@ -193,7 +234,7 @@ export function drawHeightReferenceBands(
       ctx.setLineDash([]);
 
       // 简洁微标
-      const label = `${band.sourceView === "front" ? "正面" : "背面"}高度参考${bands.length > 1 ? ` ${index + 1}` : ""}`;
+      const label = `${bodyViewLabel(band.sourceView)}高度参考${bands.length > 1 ? ` ${index + 1}` : ""}`;
       ctx.fillStyle = "rgba(22, 93, 255, 0.78)";
       if (rawHeight >= 18) {
         ctx.textBaseline = "top";

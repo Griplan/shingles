@@ -1,7 +1,9 @@
-import { getBodyModel } from "../../data/body-models";
-import { BodyModelConfig, BodyView, CanvasRect, DebugPoint, NormalizedRect, ViewportTransform } from "../../types/dermatome";
+import {isBodyView} from "../../types/dermatome";
+import type {VisualGuide} from "../../types/visual-guides";
+import { getBodyModel } from "../../data/clinical-body-models";
+import { BodyModelConfig, ClinicalView, CanvasRect, DebugPoint, NormalizedRect, ViewportTransform } from "../../types/dermatome";
 import { AtlasLayer, AtlasRegion } from "../../types/atlas";
-import { fitViewport, focusViewport, panViewport, reframeViewport, zoomViewportAt } from "../../utils/coordinate";
+import { fitBodyViewport, focusViewport, panViewport, reframeViewport, zoomViewportAt } from "../../utils/coordinate";
 import { InputTouch, probeTouch, readTouch } from "../../utils/body-debug";
 import { drawBody, BodyContext } from "./render";
 import { hitTestRegion } from "../../utils/body-hit-test";
@@ -57,6 +59,7 @@ Component({
   debugEnabled:{type:Boolean,value:false},interactionBlocked:{type:Boolean,value:false},touchDisabled:{type:Boolean,value:false},
   layoutRevision:{type:Number,value:0},interactionMode:{type:String,value:"select"},cameraEnabled:{type:Boolean,value:false},
   annotation:{type:null,value:null as AnnotationLayer|null},atlas:{type:null,value:null as AtlasLayer|null},
+  visualGuides:{type:Array,value:[] as VisualGuide[]},
   referenceBands:{type:Array,value:[] as HeightReferenceBand[]},
   focusBounds:{type:null,value:null as NormalizedRect|null},motionEnabled:{type:Boolean,value:false},
   retainedViewport:{type:null,value:null as ViewportTransform|null},
@@ -64,7 +67,7 @@ Component({
  },
  data:{loading:true,error:"",fallbackVisible:false,fallbackSrc:"",fallbackStyle:""},
  observers:{
-  "view,selectedRegion,zoomRegion,debugEnabled,interactionBlocked,touchDisabled,layoutRevision,interactionMode,cameraEnabled,annotation,atlas,referenceBands,focusBounds,retainedViewport,motionEnabled,overlayKey,sceneId"(){
+  "view,selectedRegion,zoomRegion,debugEnabled,interactionBlocked,touchDisabled,layoutRevision,interactionMode,cameraEnabled,annotation,atlas,referenceBands,visualGuides,focusBounds,retainedViewport,motionEnabled,overlayKey,sceneId"(){
    const state=runtimes.get(this);if(!state)return;
    const cameraKey=JSON.stringify([this.properties.view,this.properties.zoomRegion,this.properties.focusBounds,
      this.properties.retainedViewport,this.properties.layoutRevision,this.properties.cameraEnabled]);
@@ -108,7 +111,7 @@ Component({
      /context|上下文/i.test(detail)?"CONTEXT_UNAVAILABLE":/canvas|画布/i.test(detail)?"CANVAS_NODE_MISSING":"DRAW_FAILED";
    if(canUseDeveloperTools())console.warn("[body-canvas] render failed:",detail);
    this.setData({loading:false,error:"人体画布暂时无法显示。请重试；如仍失败，请更新微信或开发者工具基础库。",fallbackVisible:false});
-   this.triggerEvent("rendererror",{code,reason:detail,view:this.properties.view==="back"?"back":"front",sceneId:this.properties.sceneId});},
+   this.triggerEvent("rendererror",{code,reason:detail,view:isBodyView(this.properties.view)?this.properties.view:"front",sceneId:this.properties.sceneId});},
   clearNodeRetry(){const s=runtimes.get(this);if(s?.nodeRetryTimer!==null&&s){clearTimeout(s.nodeRetryTimer);s.nodeRetryTimer=null;}},
   scheduleCanvasNodeRetry(){
    const s=runtimes.get(this);if(!s?.mounted||!s.visible||s.nodeRetryTimer!==null)return;
@@ -122,7 +125,7 @@ Component({
    },delay);
   },
   viewportForFallback(width:number,height:number,model:BodyModelConfig):ViewportTransform {
-   const s=runtimes.get(this),base=fitViewport(width,height,model),target=model.regions.find(r=>r.id===this.properties.zoomRegion);
+   const s=runtimes.get(this),base=fitBodyViewport(width,height,model),target=model.regions.find(r=>r.id===this.properties.zoomRegion);
    const retained=this.properties.retainedViewport;
    if(retained&&(retained.logicalWidth!==model.logicalWidth||retained.logicalHeight!==model.logicalHeight))return base;
    const layout=this.properties.focusBounds?focusViewport(base,this.properties.focusBounds):retained?reframeViewport(retained,width,height):
@@ -132,7 +135,7 @@ Component({
   publishFallback(measurement:ShellMeasurement){
    const s=runtimes.get(this);if(!s||!s.visible||!Number.isFinite(measurement.width)||!Number.isFinite(measurement.height)||
      measurement.width<=0||measurement.height<=0){this.retryCanvasMeasurement();return;}
-   const view:BodyView=this.properties.view==="back"?"back":"front",model=getBodyModel(view),
+   const view:ClinicalView=isBodyView(this.properties.view)?this.properties.view:"front",model=getBodyModel(view),
      viewport=this.viewportForFallback(measurement.width,measurement.height,model);
    const dpr=windowPixelRatio(),backing=canvasBackingSize(measurement.width,measurement.height,dpr);
    s.fallbackMode=true;s.measurement=null;s.shellMeasurement=measurement;s.layoutRetries=0;
@@ -148,7 +151,7 @@ Component({
    const detail=reason instanceof Error?reason.message:String(reason||"canvas-unavailable");
    if(canUseDeveloperTools())console.info("[body-canvas] image fallback",{reason:detail,view:this.properties.view});
    s.fallbackMode=true;s.measurement=null;
-   const view:BodyView=this.properties.view==="back"?"back":"front",src=getBodyModel(view).visual.imagePath||"";
+   const view:ClinicalView=isBodyView(this.properties.view)?this.properties.view:"front",src=getBodyModel(view).visual.imagePath||"";
    if(this.data.fallbackSrc!==src||!this.data.fallbackVisible)this.setData({loading:false,error:"",fallbackSrc:src,fallbackVisible:true});
    if(measurement&&measurement.width>0&&measurement.height>0)this.publishFallback(measurement);
    else if(s.shellMeasurement&&s.shellMeasurement.width>0&&s.shellMeasurement.height>0)this.publishFallback(s.shellMeasurement);
@@ -219,7 +222,7 @@ Component({
   },
   /** 页面先等待本地目标图片就绪，再一并提交view/标注/标签；此期间旧场景保持完整。 */
   async prepareView(view:string):Promise<boolean>{
-   const s=runtimes.get(this);if(!s?.measurement || (view!=="front"&&view!=="back"))return false;
+   const s=runtimes.get(this);if(!s?.measurement || !isBodyView(view))return false;
    if(!s.measurement.node)return false;
    const image=this.ensureImage(getBodyModel(view),s.measurement.node);return image?image.promise:true;
   },
@@ -255,13 +258,13 @@ Component({
   },
   paintScene(){
    const s=runtimes.get(this);if(!s?.measurement?.node||!s.visible)return;
-   const {node,width,height}=s.measurement,view:BodyView=this.properties.view==="back"?"back":"front",
+   const {node,width,height}=s.measurement,view:ClinicalView=isBodyView(this.properties.view)?this.properties.view:"front",
      model=getBodyModel(view),entry=this.ensureImage(model,node);
    // 两个本地视图共用节点缓存。没有清空和异步等待之间的半成品帧。
-   this.ensureImage(getBodyModel(view==="front"?"back":"front"),node);
+   if(view==="front"||view==="back")this.ensureImage(getBodyModel(view==="front"?"back":"front"),node);
    if(entry && !entry.ready && canUseDeveloperTools())console.info("[body-canvas] drawing vector placeholder while image loads",{view});
    const {dpr,width:physicalWidth,height:physicalHeight}=canvasBackingSize(width,height,windowPixelRatio());
-   const base=fitViewport(width,height,model),target=model.regions.find(r=>r.id===this.properties.zoomRegion);
+   const base=fitBodyViewport(width,height,model),target=model.regions.find(r=>r.id===this.properties.zoomRegion);
    const retained=this.properties.retainedViewport;
    if(retained&&(retained.logicalWidth!==model.logicalWidth||retained.logicalHeight!==model.logicalHeight))throw Error("视口模板不一致");
    const layoutViewport=this.properties.focusBounds?focusViewport(base,this.properties.focusBounds):retained?reframeViewport(retained,width,height):target?focusViewport(base,target.bounds):base;
@@ -286,7 +289,7 @@ Component({
     const layer=displayLayer?{...displayLayer,regions:[...s.displayRegions.values()]}:null;
     const markerCanvas=drawBody(ctx,viewport,model,model.regions.find(r=>r.id===this.properties.selectedRegion),
      this.properties.debugEnabled?s.point:null,entry?.ready?entry.image:null,annotation,layer,opacity,
-     this.properties.referenceBands as HeightReferenceBand[]);
+     this.properties.referenceBands as HeightReferenceBand[],this.properties.visualGuides as VisualGuide[]);
     s.frames++;s.painted=true;
     if(firstVisibleOverlayFrameMs===null && (atlas?.regions||[]).some(r=>(opacity.get(r.id)||0)>0))firstVisibleOverlayFrameMs=Date.now()-s.queuedAt;
     if(this.data.loading || this.data.error || this.data.fallbackVisible)this.setData({loading:false,error:"",fallbackVisible:false});
@@ -339,7 +342,7 @@ Component({
       const state=runtimes.get(this);if(!state)return;
       if(state.gesture){
        const points=gesturePoints(event);if(points.length===0)return;
-       const view=this.properties.view==="back"?"back":"front";
+       const view=isBodyView(this.properties.view)?this.properties.view:"front";
        const geometry=gestureGeometry(points,state.gesture.rect),model=getBodyModel(view);
        let next:ViewportTransform;
        if(state.gesture.kind==="pinch"){

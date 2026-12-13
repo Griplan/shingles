@@ -1,6 +1,7 @@
-import { getBodyModel } from "../data/body-models";
+import { getBodyModel } from "../data/clinical-body-models";
+import { getBodyModel as getWholeBodyModel } from "../data/body-models";
 import { AnnotationBasis, AnnotationSession, AnnotationToken, AnnotationViewState, CompletedPolygon } from "../types/annotation";
-import { BodyModelConfig, BodyView, NormalizedPoint } from "../types/dermatome";
+import { BODY_VIEWS, isBodyView, isLateralView, BodyModelConfig, BodyView, ClinicalView, LateralView, NormalizedPoint } from "../types/dermatome";
 import { bodyGeometry } from "../utils/annotation-geometry";
 import {editManualView} from "../utils/manual-annotation";
 import type { ConfirmedPhoto } from "../types/ai";
@@ -14,7 +15,7 @@ export type SessionResult={readonly ok:true;readonly session:AnnotationSession} 
 export type SessionAction=
   | {type:"start"}|{type:"add";point:NormalizedPoint}|{type:"undo"}|{type:"cancel"}|{type:"close"}
   | {type:"select";id:string}|{type:"delete";id:string}
-  | {type:"switch";view:BodyView;resolution?:"discard"|"close"}
+  | {type:"switch";view:ClinicalView;resolution?:"discard"|"close"|"preserve"}
   | {type:"focus";regionId:string|null}|{type:"review";discardDraft?:boolean}|{type:"edit"};
 export interface PlacementCommit {
   readonly placementId:string;
@@ -41,8 +42,16 @@ export function sameBasis(a:AnnotationBasis,b:AnnotationBasis):boolean {
     a.geometryId===b.geometryId && a.regionSetId===b.regionSetId;
 }
 export function sessionToken(s:AnnotationSession):AnnotationToken {
-  return {sessionId:s.sessionId,revision:s.revision,view:s.currentView,basis:s.basis};
+  return {sessionId:s.sessionId,revision:s.revision,view:s.currentView,basis:basisForView(s,s.currentView)};
 }
+export function basisForView(s:AnnotationSession,view:ClinicalView):AnnotationBasis {
+  return isLateralView(view) ? s.lateralBasis : s.basis;
+}
+export const completedAnnotations = (s:AnnotationSession):readonly CompletedPolygon[] =>
+  BODY_VIEWS.flatMap(view=>s.views[view]?.completed||[]);
+export const hasAnnotationDraft = (s:AnnotationSession):boolean =>
+  BODY_VIEWS.some(view=>!!s.views[view]?.draft?.vertices.length);
+
 function freeze<T>(value:T):T {
   if(value && typeof value==="object" && !Object.isFrozen(value)) {
     Object.values(value).forEach(freeze);Object.freeze(value);
@@ -57,16 +66,22 @@ const id=(kind:string)=>`${kind}-${Date.now().toString(36)}-${(++sequence).toStr
 /** 一个实例只拥有一个权威会话。导出的单例用于运行时；构造器供独立内存测试。 */
 export class AnnotationSessionStore {
   private active:AnnotationSession|null=null;
-  constructor(private readonly modelFor:(view:BodyView)=>BodyModelConfig=getBodyModel) {}
+  constructor(
+    private readonly wholeModelFor:(view:BodyView)=>BodyModelConfig=getWholeBodyModel,
+    private readonly lateralModelFor:(view:LateralView)=>BodyModelConfig=getBodyModel,
+  ) {}
+  private modelFor(view:ClinicalView):BodyModelConfig {
+    return isLateralView(view) ? this.lateralModelFor(view) : this.wholeModelFor(view);
+  }
   snapshot():AnnotationSession|null { return this.active; }
   read(sessionId:string):SessionResult {
     const s=this.active;
     if(!s || s.sessionId!==sessionId)return fail("本次运行会话已结束，请返回选择页重新开始");
-    if(!["front","back"].every(v=>sameBasis(s.basis,modelBasis(this.modelFor(v as BodyView)))))
+    if(!BODY_VIEWS.every(view=>sameBasis(basisForView(s,view),modelBasis(this.modelFor(view)))))
       return fail("人体模板或区域配置版本不匹配，原会话已保留，不能自动迁移坐标");
     return {ok:true,session:s};
   }
-  open(view:BodyView,entryRegionId:string|null):SessionResult {
+  open(view:ClinicalView,entryRegionId:string|null):SessionResult {
     const model=this.modelFor(view);
     if(entryRegionId!==null&&!model.regions.some(r=>r.id===entryRegionId))
       return fail("所选部位与当前人体视图不一致");
@@ -83,21 +98,21 @@ export class AnnotationSessionStore {
       this.active=freeze(next);return {ok:true,session:this.active};
     }
     const initial=emptyView();
-    this.active=freeze({schemaVersion:1,sessionId:id("session"),basis:modelBasis(model),currentView:view,
-      phase:"editing",revision:0,views:{front:emptyView(),back:emptyView(),[view]:{
+    this.active=freeze({schemaVersion:1,sessionId:id("session"),basis:modelBasis(this.modelFor("front")),lateralBasis:modelBasis(this.modelFor("left_lateral_torso")),currentView:view,
+      phase:"editing",revision:0,views:{front:emptyView(),back:emptyView(),left_lateral_torso:emptyView(),right_lateral_torso:emptyView(),[view]:{
         ...initial,focusRegionId:hint,draft:{id:id("region"),view,vertices:[],navigation:{entryRegionId:hint}}}}});
     return {ok:true,session:this.active};
   }
   /** 放置入口只调整导航元数据；不继承空手工草稿的面，也不删掉任何已有顶点。 */
-  openPlacement(view:BodyView,entryRegionId:string|null):SessionResult {
-    if(view!=="front" && view!=="back")return fail("无效视图");
+  openPlacement(view:ClinicalView,entryRegionId:string|null):SessionResult {
+    if(!isBodyView(view))return fail("无效视图");
     if(entryRegionId!==null&&!this.modelFor(view).regions.some(r=>r.id===entryRegionId))
       return fail("所选人体部位与视图不一致");
     const hint=entryRegionId;
     if(!this.active)return this.open(view,hint);
     const found=this.read(this.active.sessionId);if(!found.ok)return found;
     const s=found.session;
-    if(s.views.front.draft?.vertices.length || s.views.back.draft?.vertices.length)
+    if(hasAnnotationDraft(s))
       return fail("请先闭合或取消已有手动草稿，再进入放置页面");
     if(s.currentView===view && s.views[view].focusRegionId===hint)return found;
     this.active=freeze({...s,currentView:view,revision:s.revision+1,views:{...s.views,[view]:{
@@ -110,9 +125,9 @@ export class AnnotationSessionStore {
     const s=found.session,view=s.currentView,model=this.modelFor(view);
     if(!payload || typeof payload.placementId!=="string" || !payload.placementId.length || payload.placementId.length>128)
       return fail("放置标识无效，请返回分割页重新进入");
-    if(!sameBasis(token.basis,s.basis) || token.view!==view)
+    if(!sameBasis(token.basis,basisForView(s,view)) || token.view!==view)
       return fail("人体模板或视图已变化，请重新进入放置页面");
-    const previous=[...s.views.front.completed,...s.views.back.completed].find(p=>p.source?.kind==="ai_assisted" && p.source.placementId===payload.placementId);
+    const previous=completedAnnotations(s).find(p=>p.source?.kind==="ai_assisted" && p.source.placementId===payload.placementId);
     if(previous?.source?.kind==="ai_assisted") {
       // 同一确认的重复点击不会要求旧revision再写一次；相同ID不同内容不能复用。
       const same=previous.view===view && previous.navigation.entryRegionId===payload.entryRegionId &&
@@ -123,7 +138,7 @@ export class AnnotationSessionStore {
       return same?{ok:true,session:s}:fail("该放置已确认，不能以同一标识覆盖不同范围");
     }
     if(token.revision!==s.revision)return fail("标注会话已变化，请重新进入放置页面");
-    if(s.views.front.draft?.vertices.length || s.views.back.draft?.vertices.length)
+    if(hasAnnotationDraft(s))
       return fail("请先闭合或取消已有手动草稿，再确认放置");
     const replaced=payload.editTarget?s.views[view].completed.find(p=>p.id===payload.editTarget?.id):null;
     if(payload.editTarget&&(!replaced||replaced.source?.kind!=="ai_assisted"||replaced.source.placementId!==payload.editTarget.placementId||
@@ -168,7 +183,7 @@ export class AnnotationSessionStore {
       if(!clipped&&JSON.stringify(geometry)!==JSON.stringify(payload.geometry))
         return fail("预览范围与最终位置不一致，请重新调整并确认");
     }catch(e){return fail(e instanceof Error?e.message:"放置数据无效，请返回分割页重新确认");}
-    const polygon:CompletedPolygon={id:replaced?.id||id("region"),view,ring:geometry.coordinates[0][0],geometry,
+    const polygon:CompletedPolygon={id:replaced?.id||id("region"),view,confirmedRevision:s.revision+1,ring:geometry.coordinates[0][0],geometry,
       source:{kind:"ai_assisted",placementId:payload.placementId,
         photo:JSON.parse(JSON.stringify(payload.source)) as ConfirmedPhoto,
         transform:JSON.parse(JSON.stringify(payload.transform)) as PlacementTransform,
@@ -182,7 +197,7 @@ export class AnnotationSessionStore {
   dispatch(token:AnnotationToken,action:SessionAction):SessionResult {
     const found=this.read(token.sessionId);if(!found.ok)return found;
     const s=found.session,view=s.currentView,model=this.modelFor(view);
-    if(token.revision!==s.revision || token.view!==view || !sameBasis(token.basis,s.basis))
+    if(token.revision!==s.revision || token.view!==view || !sameBasis(token.basis,basisForView(s,view)))
       return fail("操作已过期，请在当前画面重试");
     if(s.phase==="review" && !["edit","switch","focus"].includes(action.type))return fail("复核为只读，请先继续修改");
     let current=s.views[view],nextView=view,phase=s.phase;
@@ -196,27 +211,31 @@ export class AnnotationSessionStore {
         if(!result.ok)return fail(result.message);current=result.state;break;
       }
       case "switch":
-        if(action.view!=="front" && action.view!=="back")return fail("无效视图");
+        if(!isBodyView(action.view))return fail("无效视图");
         if(action.view===view)return {ok:true,session:s};
         if(current.draft?.vertices.length) {
           if(!action.resolution)return fail("请先处理当前草稿再切换视图");
           if(action.resolution==="close") {const error=complete();if(error)return fail(error);}
-          else current={...current,draft:null};
+          else if(action.resolution==="discard")current={...current,draft:null};
         } else current={...current,draft:null};
         nextView=action.view;break;
       case "focus":
         if(action.regionId!==null && !model.regions.some(r=>r.id===action.regionId))return fail("当前视图没有该部位");
         current={...current,focusRegionId:action.regionId};break;
       case "review":
-        if(s.views.front.completed.length+s.views.back.completed.length===0)return fail("至少闭合一片有效区域后才能完成标注");
-        if(s.views[view==="front"?"back":"front"].draft?.vertices.length)return fail("另一面尚有未闭合草稿，请先处理");
+        if(completedAnnotations(s).length===0)return fail("至少闭合一片有效区域后才能完成标注");
+        if(BODY_VIEWS.some(other=>other!==view&&s.views[other].draft?.vertices.length))return fail("另一面尚有未闭合草稿，请先处理");
         if(current.draft?.vertices.length && !action.discardDraft)return fail("尚有未闭合草稿，请继续绘制或明确放弃");
         current={...current,draft:null};phase="review";break;
       case "edit":phase="editing";break;
     }
+    if(current.completed.length>s.views[view].completed.length){
+      const latest=current.completed[current.completed.length-1];
+      current={...current,completed:[...current.completed.slice(0,-1),{...latest,confirmedRevision:s.revision+1}]};
+    }
     let views={...s.views,[view]:current};
-    // Review explicitly ends empty drawing placeholders on both views; no vertices are discarded here.
-    if(action.type==="review")for(const side of ["front","back"] as const){
+    // Review ends empty drawing placeholders on all views.
+    if(action.type==="review")for(const side of BODY_VIEWS){
       if(views[side].draft?.vertices.length===0)views[side]={...views[side],draft:null};
     }
     // 复核保留当前视野；只有明确的focus操作改变查看范围。

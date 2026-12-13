@@ -15,12 +15,26 @@ export interface ApiError {
 
 /** V1 展示坐标，不含医学皮节/病灶语义。 */
 export type BodyView = "front" | "back";
+export const LATERAL_VIEWS = ["left_lateral_torso", "right_lateral_torso"] as const;
+export type LateralView = typeof LATERAL_VIEWS[number];
+export type ClinicalView = BodyView | LateralView;
+export const BODY_VIEWS: readonly ClinicalView[] = ["front", "back", ...LATERAL_VIEWS];
+export const isLateralView = (value: unknown): value is LateralView =>
+  value === "left_lateral_torso" || value === "right_lateral_torso";
+export const isBodyView = (value: unknown): value is ClinicalView =>
+  value === "front" || value === "back" || isLateralView(value);
+export function bodyViewLabel(view: ClinicalView): string {
+  return {front:"正面",back:"背面",left_lateral_torso:"左侧腰腹",right_lateral_torso:"右侧腰腹"}[view];
+}
+export function resolveBodyView(value: unknown, lateral: LateralView): ClinicalView | null {
+  return value === "lateral" ? lateral : isBodyView(value) ? value : null;
+}
 /** Local surfaces have independent template coordinates; never alias them to front/back. */
 export type SoleView = "sole-left" | "sole-right";
 export type AxillaView = "axilla-left" | "axilla-right";
 export type PerineumView = "perineum-overview";
 export type LocalSurfaceView = SoleView | AxillaView | PerineumView;
-export type SurfaceView = BodyView | LocalSurfaceView;
+export type SurfaceView = ClinicalView | LocalSurfaceView;
 export interface NormalizedPoint { readonly x: number; readonly y: number }
 export interface CanvasPoint { readonly x: number; readonly y: number }
 export interface NormalizedRect extends NormalizedPoint {
@@ -43,7 +57,7 @@ export interface BodyVisual extends LogicalModel {
   /** 本地PNG绘制资源；SVG保留为编辑源，outline只用于同源命中与裁剪。 */
   readonly imagePath?: string;
   readonly geometryId: string;
-  readonly view: BodyView;
+  readonly view: ClinicalView;
   readonly outline: readonly PathCommand[];
   readonly details: readonly (readonly PathCommand[])[];
   readonly shadows: readonly (readonly PathCommand[])[];
@@ -52,7 +66,7 @@ export interface BodyVisual extends LogicalModel {
 export interface BodyModelConfig extends LogicalModel {
   readonly version: string;
   readonly geometryId: string;
-  readonly view: BodyView;
+  readonly view: ClinicalView;
   readonly visual: BodyVisual;
   readonly regionSetId: string;
   readonly regionGeometryId: string;
@@ -63,14 +77,14 @@ export interface BodyModelConfig extends LogicalModel {
 export interface DebugPoint {
   readonly modelId: string;
   readonly modelVersion: string;
-  readonly view: BodyView;
+  readonly view: ClinicalView;
   readonly normalized: NormalizedPoint;
 }
 export interface CanvasRect { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 export type ProbeStatus = "valid" | "outside-body" | "outside-model" | "unavailable";
 export interface DebugProbe {
   readonly status: ProbeStatus;
-  readonly view: BodyView;
+  readonly view: ClinicalView;
   readonly modelId: string;
   readonly modelVersion: string;
   /** 页面可显示区域 CSS 像素（不含导航条），不是设备物理屏幕像素。 */
@@ -85,7 +99,7 @@ export interface BodyRegionHit {
 /** 只报告粗粒度UI选择候选；不是病灶点，不持久化。 */
 export interface BodyRegionProbe {
   readonly status: BodyRegionHit["status"] | "outside-model" | "unavailable";
-  readonly view: BodyView;
+  readonly view: ClinicalView;
   readonly modelId: string;
   readonly modelVersion: string;
   readonly regionIds: readonly string[];
@@ -94,7 +108,7 @@ export interface BodyViewportEvent {
   readonly layoutRevision?: number;
   /** True only when the component supplied the local PNG because Canvas was unavailable. */
   readonly fallback?: boolean;
-  readonly view: BodyView;
+  readonly view: ClinicalView;
   readonly modelId: string;
   readonly modelVersion: string;
   readonly visualId: string;

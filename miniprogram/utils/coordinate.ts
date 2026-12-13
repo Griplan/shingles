@@ -1,5 +1,5 @@
 import {
-  LogicalModel, CanvasPoint, NormalizedPoint, NormalizedRect, ViewportTransform,
+  BodyModelConfig, isLateralView, LogicalModel, CanvasPoint, NormalizedPoint, NormalizedRect, ViewportTransform,
 } from "../types/dermatome";
 
 const ROUND_OFF = 1e-12;
@@ -65,6 +65,12 @@ export function fitViewport(
   width: number, height: number, model: LogicalModel, padding = 16,
 ): ViewportTransform {
   return fit(width, height, model, FULL, padding);
+}
+
+/** Reserve screen space for the lateral orientation marks even when their display is off. */
+export function fitBodyViewport(width:number,height:number,model:BodyModelConfig):ViewportTransform {
+  const padding=isLateralView(model.view)?Math.min(width,height)*.14:16;
+  return fitViewport(width,height,model,padding);
 }
 
 export function focusViewport(viewport: ViewportTransform, region: NormalizedRect): ViewportTransform {

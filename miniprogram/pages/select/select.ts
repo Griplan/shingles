@@ -1,7 +1,6 @@
-import { getBodyRegion } from "../../data/body-regions";
-import { getBodyModel } from "../../data/body-models";
-import { BodyRegionProbe, BodyView, BodyViewportEvent, DebugProbe } from "../../types/dermatome";
-import { annotationSession,sessionToken } from "../../state/annotation-session";
+import { getBodyModel } from "../../data/clinical-body-models";
+import { BODY_VIEWS,bodyViewLabel,isLateralView,LateralView,resolveBodyView,BodyRegionProbe, ClinicalView, BodyViewportEvent, DebugProbe } from "../../types/dermatome";
+import { annotationSession,completedAnnotations,hasAnnotationDraft,sessionToken } from "../../state/annotation-session";
 
 import {canUseDeveloperTools} from "../../config/environment";
 import {canUseAI} from "../../config/ai";
@@ -13,7 +12,8 @@ const EMPTY_DEBUG={probeStatus:"",debugMessage:"轻点人体，查看实际坐�
 
 Page({
   data: Object.assign({
-    view: "front" as BodyView,
+    view: "front" as ClinicalView,
+    isLateral:false,lateralSide:"left_lateral_torso" as LateralView,viewLabel:"正面",
     regions: initialModel.regions,
     modelId: initialModel.id,
     modelVersion: initialModel.version,
@@ -45,11 +45,11 @@ Page({
   },
   onResize() { this.setData({layoutRevision:this.data.layoutRevision+1}); },
   switchView(event: WechatMiniprogram.TouchEvent) {
-    const view: unknown = event.currentTarget.dataset.view;
-    if ((view !== "front" && view !== "back") || view === this.data.view) return;
+    const view=resolveBodyView(event.currentTarget.dataset.view,this.data.lateralSide);
+    if (!view || view === this.data.view) return;
     const model=getBodyModel(view);
     this.setData(Object.assign({
-      view:model.view,regions:model.regions,modelId:model.id,modelVersion:model.version,
+      view:model.view,isLateral:isLateralView(view),viewLabel:bodyViewLabel(view),...(isLateralView(view)?{lateralSide:view}:{}),regions:model.regions,modelId:model.id,modelVersion:model.version,
       logicalWidth:model.logicalWidth,logicalHeight:model.logicalHeight,
       selectedRegion:"",selectedName:"未选择",zoomRegion:"",
       mode:"overview" as const,sheetOpen:false,sheetRegions:model.regions,candidateIds:[],selectionMessage:"",
@@ -65,7 +65,7 @@ Page({
   },
   /** 人体唯一命中和列表选择共用入口；只选择，绝不自动放大。 */
   applySelection(id:string) {
-    const region=getBodyRegion(this.data.view,id);
+    const region=getBodyModel(this.data.view).regions.find(region=>region.id===id);
     if(!region)return;
     this.setData({selectedRegion:region.id,selectedName:region.name,zoomRegion:"",mode:"overview",
       sheetOpen:false,candidateIds:[],sheetRegions:getBodyModel(this.data.view).regions,selectionMessage:"",
@@ -101,7 +101,7 @@ Page({
     if(p.status!=="unique")this.setData({selectionMessage:messages[p.status],layoutRevision:this.data.layoutRevision+1});
   },
   zoomIn() {
-    if (!this.data.sheetOpen && getBodyRegion(this.data.view, this.data.selectedRegion)) {
+    if (!this.data.sheetOpen && getBodyModel(this.data.view).regions.some(region=>region.id===this.data.selectedRegion)) {
       this.setData({ zoomRegion: this.data.selectedRegion, mode:"focused",selectionMessage:"",
         layoutRevision:this.data.layoutRevision+1 });
     }
@@ -118,8 +118,7 @@ Page({
     if(!result.ok){this.setData({selectionMessage:result.message});return;}
     this.setData({infoOpen:true});
     let target=result.session;
-    const saved=target.views.front.completed.length+target.views.back.completed.length>0 &&
-      !target.views.front.draft && !target.views.back.draft;
+    const saved=completedAnnotations(target).length>0 && !BODY_VIEWS.some(view=>target.views[view]?.draft);
     if(saved && target.phase!=="review"){
       const reviewed=annotationSession.dispatch(sessionToken(target),{type:"review"});
       if(!reviewed.ok){this.setData({selectionMessage:reviewed.message});return;}
@@ -144,8 +143,8 @@ Page({
     const read=annotationSession.read(session.sessionId);
     if(!read.ok){this.setData({selectionMessage:read.message});return;}
     session=read.session;
-    const completed=session.views.front.completed.length+session.views.back.completed.length;
-    const pending=session.views.front.draft?.vertices.length||session.views.back.draft?.vertices.length;
+    const completed=completedAnnotations(session).length;
+    const pending=hasAnnotationDraft(session);
     if(!completed){this.setData({selectionMessage:"暂无已确认标注，请先完成一片范围"});return;}
     if(pending){this.setData({selectionMessage:"请先继续手动标注并处理未闭合草稿"});return;}
     if(session.phase!=="review"){
