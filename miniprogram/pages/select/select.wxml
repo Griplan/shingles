@@ -52,6 +52,7 @@
             view="{{view}}"
             selected-region="{{selectedRegion}}"
             zoom-region="{{zoomRegion}}"
+            visual-guides="{{visualGuides}}"
             debug-enabled="{{debugEnabled}}"
             interaction-blocked="{{sheetOpen || infoOpen}}"
             layout-revision="{{layoutRevision}}"
@@ -63,9 +64,9 @@
       </view>
 
       <!-- 4. 底部微信息条（影像方位 + 极简提示） -->
-      <view wx:if="{{!isLateral}}" class="stage-bottom-bar" aria-hidden="true">
+      <view class="stage-bottom-bar" aria-hidden="true">
         <text class="stage-bottom-tag">{{screenLeft}}</text>
-        <text class="stage-bottom-hint">轻触人体预选部位</text>
+        <text class="stage-bottom-hint">{{isLateral ? '参考线：胸部前缘 · 脐水平 · 髂嵴' : '轻触人体预选部位'}}</text>
         <text class="stage-bottom-tag">{{screenRight}}</text>
       </view>
     </view>

@@ -1,5 +1,7 @@
 import { getBodyModel } from "../../data/clinical-body-models";
+import { LATERAL_GUIDES_FALLBACK } from "../../data/lateral-fallback";
 import { BODY_VIEWS,bodyViewLabel,isLateralView,LateralView,resolveBodyView,BodyRegionProbe, ClinicalView, BodyViewportEvent, DebugProbe } from "../../types/dermatome";
+import type { VisualGuide } from "../../types/visual-guides";
 import { annotationSession,completedAnnotations,hasAnnotationDraft,sessionToken } from "../../state/annotation-session";
 
 import {canUseDeveloperTools} from "../../config/environment";
@@ -14,6 +16,7 @@ Page({
   data: Object.assign({
     view: "front" as ClinicalView,
     isLateral:false,lateralSide:"left_lateral_torso" as LateralView,viewLabel:"正面",
+    visualGuides: [] as readonly VisualGuide[],
     regions: initialModel.regions,
     modelId: initialModel.id,
     modelVersion: initialModel.version,
@@ -48,13 +51,16 @@ Page({
     const view=resolveBodyView(event.currentTarget.dataset.view,this.data.lateralSide);
     if (!view || view === this.data.view) return;
     const model=getBodyModel(view);
+    const lateral=isLateralView(view);
     this.setData(Object.assign({
-      view:model.view,isLateral:isLateralView(view),viewLabel:bodyViewLabel(view),...(isLateralView(view)?{lateralSide:view}:{}),regions:model.regions,modelId:model.id,modelVersion:model.version,
+      view:model.view,isLateral:lateral,viewLabel:bodyViewLabel(view),...(lateral?{lateralSide:view}:{}),
+      visualGuides:lateral?LATERAL_GUIDES_FALLBACK[view]:[],
+      regions:model.regions,modelId:model.id,modelVersion:model.version,
       logicalWidth:model.logicalWidth,logicalHeight:model.logicalHeight,
       selectedRegion:"",selectedName:"未选择",zoomRegion:"",
       mode:"overview" as const,sheetOpen:false,sheetRegions:model.regions,candidateIds:[],selectionMessage:"",
-      screenLeft: view === "front" ? "人体右侧" : "人体左侧",
-      screenRight: view === "front" ? "人体左侧" : "人体右侧",
+      screenLeft: view === "front" ? "人体右侧" : view === "back" ? "人体左侧" : view === "left_lateral_torso" ? "前侧（胸腹）" : "后侧（腰背）",
+      screenRight: view === "front" ? "人体左侧" : view === "back" ? "人体右侧" : view === "left_lateral_torso" ? "后侧（腰背）" : "前侧（胸腹）",
       layoutRevision:this.data.layoutRevision+1,
     },EMPTY_DEBUG));
   },
@@ -174,7 +180,7 @@ Page({
     if(!this.data.debugEnabled || this.data.sheetOpen || this.data.infoOpen || p.view!==this.data.view || p.modelId!==this.data.modelId ||
       p.modelVersion!==this.data.modelVersion)return;
     const messages={valid:"有效人体位置", "outside-body":"点击位置不在人体轮廓内",
-      "outside-model":"点击位置超出模型范围",unavailable:"画布位置正在更新，请重新点击"};
+      "outside-model":"点击位置超出人体范围",unavailable:"画布位置正在更新，请重新点击"};
     this.setData({
       probeStatus:p.status,debugMessage:messages[p.status],
       screenX:p.screen?p.screen.x.toFixed(1):"—",screenY:p.screen?p.screen.y.toFixed(1):"—",

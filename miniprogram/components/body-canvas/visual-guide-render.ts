@@ -13,8 +13,8 @@ export function drawVisualGuides(ctx:BodyContext,v:ViewportTransform,guides:read
  ctx.save();
  try {
   ctx.lineWidth=1;
-  ctx.font="10px sans-serif";
-  ctx.textBaseline="bottom";
+  ctx.font="9px sans-serif";
+  ctx.textBaseline="middle";
   for(const guide of guides){
    const landmark=guide.style==="landmark";
    ctx.strokeStyle=landmark?"#6b7880":"#88949b";
@@ -27,9 +27,15 @@ export function drawVisualGuides(ctx:BodyContext,v:ViewportTransform,guides:read
    ctx.stroke();
    const label=landmark && LANDMARKS[guide.id];
    if(label){
-    const [x,y]=guide.points[0];
-    ctx.fillStyle="#52646f";
-    ctx.fillText(label,Math.max(2,Math.min(v.viewportWidth-ctx.measureText(label).width-2,v.offsetX+x*w+4)),v.offsetY+y*h-3);
+    // Landmark ticks start on the skin edge and run outward. Put the label past
+    // the outer end of the tick (clamped inside the canvas) so it never sits on
+    // the torso or on the lesion polygon.
+    const first=guide.points[0],last=guide.points[guide.points.length-1];
+    const outward=last[0]<first[0]?-1:1,width=ctx.measureText(label).width;
+    const endX=v.offsetX+last[0]*w,y=v.offsetY+last[1]*h;
+    const left=outward<0?endX-3-width:endX+3;
+    ctx.fillStyle="rgba(82,100,111,0.72)";
+    ctx.fillText(label,Math.max(2,Math.min(v.viewportWidth-width-2,left)),y);
    }
   }
  }finally{ctx.restore();}

@@ -261,9 +261,9 @@ for(const [label,error] of [
 }
 
 for(const [status,code,title,failures] of [
- [429,'AI_BUSY','AI 正在处理中，请稍候重试',2],
- [504,'AI_TIMEOUT','分割响应超时，请重试',1],
- [null,'AI_TIMEOUT','分割响应超时，请重试',1],
+ [429,'AI_BUSY','当前处理较忙，可重试提取或重新圈选',2],
+ [504,'AI_TIMEOUT','轮廓提取超时，可重试或重新圈选',1],
+ [null,'AI_TIMEOUT','轮廓提取超时，可重试或重新圈选',1],
 ]){
  test(`foreground ${status??'network timeout'} recovers in the existing page`,{timeout:3000},async t=>{
   const {p,choose,transport,toasts}=pageFixture(t);

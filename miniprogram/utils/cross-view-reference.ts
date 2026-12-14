@@ -74,8 +74,8 @@ function polygonYRange(polygon:CompletedPolygon):YRange|null {
 export function canAlignHeight(source:ClinicalView,target:ClinicalView,mapping?:BodyYMapping):boolean {
   if(source===target)return false;
   if(!isLateralView(source)&&!isLateralView(target))return true;
-  return (source==="front"&&isLateralView(target)||target==="front"&&isLateralView(source)) &&
-    !!mapping&&Number.isFinite(mapping.offset)&&Number.isFinite(mapping.scale)&&mapping.scale>0;
+  if(isLateralView(source)&&isLateralView(target))return false;
+  return !!mapping&&Number.isFinite(mapping.offset)&&Number.isFinite(mapping.scale)&&mapping.scale>0;
 }
 
 /** Each band keeps its own confirmed polygon. The most recent usable source selects the source plane. */
@@ -120,13 +120,15 @@ export function extractOppositeHeightBands(
 export function shiftHeightBands(
   bands: readonly HeightReferenceBand[],
   offsetY: number,
+  targetView?: ClinicalView,
 ): HeightReferenceBand[] {
   const shift = Number.isFinite(offsetY) ? offsetY : 0;
+  const clamp = targetView && isLateralView(targetView) ? (y: number) => Math.max(0, Math.min(1, y)) : clamp01;
   const result: HeightReferenceBand[] = [];
   for (const b of bands) {
     if (!Number.isFinite(b.minY) || !Number.isFinite(b.maxY)) continue;
-    const minY = clamp01(b.minY + shift);
-    const maxY = clamp01(b.maxY + shift);
+    const minY = clamp(b.minY + shift);
+    const maxY = clamp(b.maxY + shift);
     if (maxY <= minY) continue;
     result.push({ ...b, minY, maxY });
   }

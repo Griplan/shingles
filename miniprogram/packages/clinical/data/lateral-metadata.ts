@@ -1,8 +1,11 @@
 import {LATERAL_IDENTITY} from "../../../data/lateral-body.generated";
+import {LATERAL_METADATA_FALLBACK} from "../../../data/lateral-fallback";
 import {fetchLateralMetadata} from "../../../services/api";
 import {identityEqual} from "../../../utils/matching-guards";
 import type {MatchingIdentity} from "../../../types/evaluate";
 import type {LateralMetadata,VisualGuide} from "../../../types/visual-guides";
+
+export {LATERAL_METADATA_FALLBACK};
 
 function record(value:unknown):Record<string,unknown> {
   return value && typeof value==="object" ? value as Record<string,unknown> : {};
@@ -42,7 +45,18 @@ export function parseLateralMetadata(raw:unknown):LateralMetadata {
 }
 
 let cached:Promise<LateralMetadata>|null=null;
-export function lateralMetadata():Promise<LateralMetadata> {
-  cached ??= fetchLateralMetadata().then(parseLateralMetadata).catch(error=>{cached=null;throw error;});
+export function resetLateralMetadataCache():void {cached=null;}
+export function lateralMetadata(fetcher:()=>Promise<unknown>=fetchLateralMetadata):Promise<LateralMetadata> {
+  if(fetcher!==fetchLateralMetadata){
+    return fetcher().then(parseLateralMetadata).catch(error=>{
+      console.warn("[lateral-metadata] fallback to bundled guides:", error instanceof Error ? error.message : String(error));
+      return LATERAL_METADATA_FALLBACK;
+    });
+  }
+  cached ??= fetchLateralMetadata().then(parseLateralMetadata).catch(error=>{
+    cached=null;
+    console.warn("[lateral-metadata] fallback to bundled guides:", error instanceof Error ? error.message : String(error));
+    return LATERAL_METADATA_FALLBACK;
+  });
   return cached;
 }

@@ -65,7 +65,7 @@ test('empty mask cannot confirm; warning preserves raw full-image candidate',asy
  const {f,api}=await prepared();api.segment=async(s,p,r,id)=>{const v=result(s,r,id);Object.assign(v.candidates[1],{area_ratio:1,warnings:['LARGE_MASK','OUTSIDE_BOX']});return v;};
  await f.segment();await f.preview('candidate-2');assert.equal(f.canConfirm(),false);await f.preview('candidate-1');assert.equal(f.canConfirm(),true);assert.equal(f.result.candidates[1].area_ratio,1);
 });
-for(const message of ['请求超时','模型失败','照片已过期'])test(message+' retains prompts and allows retry',async()=>{
+for(const message of ['请求超时','提取失败','照片已过期'])test(message+' retains prompts and allows retry',async()=>{
  const {f,api}=await prepared();api.segment=async()=>{throw Error(message)};await f.segment();assert.equal(f.error,message);assert.deepEqual(f.prompts.box,box);assert.equal(f.result,null);
  api.segment=async(s,p,r,id)=>result(s,r,id);await f.segment();assert.equal(f.canConfirm(),true);
 });

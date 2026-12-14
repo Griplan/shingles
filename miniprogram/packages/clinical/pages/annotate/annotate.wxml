@@ -15,10 +15,6 @@
             <text class="stage-title">{{stateLabel}}</text>
             <view class="stage-chip-btn" hover-class="ui-hover-secondary" aria-role="button" bindtap="fullBody">全身</view>
           </view>
-          <view wx:if="{{supplementTargets.length}}" class="relay-banner">
-            <view wx:for="{{supplementTargets}}" wx:key="view" class="relay-btn" hover-class="ui-hover-secondary"
-              aria-role="button" data-view="{{item.view}}" bindtap="openSupplementSheet">补充{{item.label}}</view>
-          </view>
           <view class="ui-top-pill" hover-class="ui-hover-secondary" aria-role="button" bindtap="openInfo">说明</view>
         </view>
 
@@ -51,39 +47,12 @@
               <view class="ui-segmented-item {{view === 'right_lateral_torso' ? 'is-active' : ''}}"
                 aria-role="button" aria-pressed="{{view === 'right_lateral_torso'}}" data-view="right_lateral_torso" catchtap="switchView">右侧</view>
             </view>
-            <text wx:if="{{sidePending}}" class="ui-side-review">侧面草案 · 待医审</text>
             <view wx:if="{{visualGuides.length}}" class="ui-top-pill" aria-role="button"
               aria-pressed="{{showVisualGuides}}" catchtap="toggleVisualGuides">{{showVisualGuides ? '隐藏参考线' : '显示参考线'}}</view>
           </view>
 
-        <!-- 中部视口：手机结果态启用三栏（左轨道 + 中间人体 + 右轨道）；宽屏、引导确认态与圈选态仅展示中间人体 -->
-        <view class="stage-canvas-frame {{(resultMode && !guideConfirmMode && candidates.length) ? 'has-rails' : ''}}">
-          <!-- 手机端左轨道（人体右侧皮节，宽屏自动隐藏） -->
-          <view wx:if="{{resultMode && !guideConfirmMode && candidates.length}}" class="rail rail-left">
-            <view class="rail-title">{{view === 'front' ? '人体右侧' : '人体左侧'}}</view>
-            <scroll-view class="rail-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-              <view class="rail-list">
-                <view
-                  wx:for="{{leftRail.items}}"
-                  wx:key="id"
-                  class="rail-card {{selected === item.id ? 'is-selected' : ''}} {{(!sceneReady || preparingView || infoOpen) ? 'is-disabled' : ''}}"
-                  hover-class="ui-hover-secondary"
-                  style="border-left-color:{{item.color}};"
-                  aria-role="button"
-                  aria-pressed="{{selected === item.id}}"
-                  data-id="{{item.id}}"
-                  catchtap="chooseCandidate"
-                >
-                  <text class="rail-card-name">{{item.label || item.name}}</text>
-                  <text class="rail-card-ratio ui-num">{{item.ratio}}</text>
-                  <view class="rail-card-bar" aria-hidden="true">
-                    <view class="rail-card-bar-fill" style="width:{{item.barPercent}}%;"></view>
-                  </view>
-                </view>
-              </view>
-            </scroll-view>
-          </view>
-
+        <!-- 中部视口：人体画布独占全宽，不再渲染左右悬浮轨道（皮节选择统一收进下方结果列表） -->
+        <view class="stage-canvas-frame">
           <!-- 中间纯净人体画布区 -->
           <view class="canvas-area">
             <body-canvas
@@ -113,32 +82,6 @@
               bind:rendererror="onRenderError"
             ></body-canvas>
           </view>
-
-          <!-- 手机端右轨道（人体左侧皮节，宽屏自动隐藏） -->
-          <view wx:if="{{resultMode && !guideConfirmMode && candidates.length}}" class="rail rail-right">
-            <view class="rail-title">{{view === 'front' ? '人体左侧' : '人体右侧'}}</view>
-            <scroll-view class="rail-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-              <view class="rail-list">
-                <view
-                  wx:for="{{rightRail.items}}"
-                  wx:key="id"
-                  class="rail-card {{selected === item.id ? 'is-selected' : ''}} {{(!sceneReady || preparingView || infoOpen) ? 'is-disabled' : ''}}"
-                  hover-class="ui-hover-secondary"
-                  style="border-left-color:{{item.color}};"
-                  aria-role="button"
-                  aria-pressed="{{selected === item.id}}"
-                  data-id="{{item.id}}"
-                  catchtap="chooseCandidate"
-                >
-                  <text class="rail-card-name">{{item.label || item.name}}</text>
-                  <text class="rail-card-ratio ui-num">{{item.ratio}}</text>
-                  <view class="rail-card-bar" aria-hidden="true">
-                    <view class="rail-card-bar-fill" style="width:{{item.barPercent}}%;"></view>
-                  </view>
-                </view>
-              </view>
-            </scroll-view>
-          </view>
         </view>
 
         <view class="stage-bottom-bar">
@@ -152,7 +95,7 @@
               <text class="legend-text">参考区域</text>
             </view>
           </view>
-          <text class="stage-status-text" aria-live="polite">{{preparingView ? '正在准备另一面…' : guideConfirmMode ? (referenceBands.length ? guideSourceLabel + '皮疹高度参考' : '请选择标注方式') : loading ? '正在计算参考区域…' : debugEnabled ? '坐标调试中' : resultMode ? selected ? '再次点击标签返回全部' : '点击两侧标签可单独查看' : phase === 'review' ? '标注已确认' : mode === 'draw' ? '轻触取点 · 双指可缩放' : '可新增范围或完成标注'}}</text>
+          <text class="stage-status-text" aria-live="polite">{{preparingView ? '正在准备另一面…' : guideConfirmMode ? (referenceBands.length ? guideSourceLabel + '皮疹高度参考' : '请选择标注方式') : loading ? '正在计算参考区域…' : debugEnabled ? '坐标调试中' : resultMode ? selected ? '再次点击列表项返回全部' : '点击列表项可单独查看' : phase === 'review' ? '标注已确认' : mode === 'draw' ? '轻触取点 · 双指可缩放' : '可新增范围或完成标注'}}</text>
         </view>
       </view>
 
@@ -187,8 +130,8 @@
               </view>
               <view wx:if="{{aiAllowed}}" class="guide-choice-card is-primary" hover-class="ui-hover-secondary" aria-role="button" bindtap="chooseGuideAI">
                 <view class="guide-choice-main">
-                  <text class="guide-choice-title">AI 上传图片</text>
-                  <text class="guide-choice-sub">拍照或从相册上传{{guideTargetLabel}}患处照片，自动提取后对齐放置</text>
+                  <text class="guide-choice-title">拍照或上传图片</text>
+                  <text class="guide-choice-sub">拍照或从相册上传{{guideTargetLabel}}患处照片，提取轮廓后对齐放置</text>
                 </view>
                 <text class="guide-choice-arrow">›</text>
               </view>
@@ -209,7 +152,46 @@
 
         <block wx:else>
         <!-- 1. 顶部固定区 -->
-        <view class="inspector-top">
+        <view class="inspector-top {{resultMode ? 'is-result' : ''}}">
+          <!-- 多面结果：全患者整体皮节汇总 vs 当前面明细切换 -->
+          <view wx:if="{{resultMode && patientSummary && patientSummary.isMultiView}}" class="patient-summary-card">
+            <view class="patient-summary-head">
+              <view class="patient-summary-title-wrap">
+                <text class="patient-summary-title">全患者皮节汇总</text>
+                <text class="patient-summary-views">{{patientSummary.viewsSummaryText}}</text>
+              </view>
+              <view class="ui-segmented summary-mode-segmented">
+                <view
+                  class="ui-segmented-item summary-mode-tab {{summaryTab === 'patient' ? 'is-active' : ''}}"
+                  aria-role="button"
+                  data-tab="patient"
+                  bindtap="switchSummaryTab"
+                >整体汇总</view>
+                <view
+                  class="ui-segmented-item summary-mode-tab {{summaryTab === 'view' ? 'is-active' : ''}}"
+                  aria-role="button"
+                  data-tab="view"
+                  bindtap="switchSummaryTab"
+                >当前面</view>
+              </view>
+            </view>
+
+            <block wx:if="{{summaryTab === 'patient'}}">
+              <scroll-view wx:if="{{patientSummary.dermatomes.length}}" class="patient-summary-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+                <view class="patient-summary-list">
+                  <view wx:for="{{patientSummary.dermatomes}}" wx:key="key" class="patient-dermatome-row">
+                    <text class="patient-dermatome-name">{{item.fullName}}</text>
+                    <view class="patient-breakdown-pills">
+                      <text wx:for="{{item.viewBreakdowns}}" wx:for-item="bd" wx:key="view" class="patient-breakdown-pill ui-num">{{bd.label}} {{bd.ratioText}}</text>
+                    </view>
+                  </view>
+                </view>
+              </scroll-view>
+              <view wx:else class="patient-summary-empty">已放视面暂无匹配皮节</view>
+              <text class="patient-summary-note">正/背面与侧面投影平面不同，占比按视面分别列示，不直接相加。</text>
+            </block>
+          </view>
+
           <!-- 结果态：多标注筛选条（2~4项等宽分段条；超过4项自动换行胶囊组） -->
           <view wx:if="{{showScopeChoices}}" class="{{scopes.length > 3 ? 'scope-wrap' : 'scope-segmented'}}">
             <view
@@ -363,6 +345,148 @@
           </block>
         </view>
 
+        <!-- 直屏（非宽屏）结果态：单一统一滚动区（结果卡 + 补充卡 + 免责声明）；宽屏由 CSS 整体隐藏 -->
+        <scroll-view wx:if="{{resultMode}}" class="phone-result-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+          <view class="pr-inner">
+            <view wx:if="{{renderError}}" class="alert-box" role="alert">画布显示失败，请点画布内的重试。结果尚未完整显示。</view>
+            <view wx:if="{{message || matchMessage}}" class="alert-box" role="alert">{{message || matchMessage}}</view>
+
+            <view wx:if="{{showScopeChoices}}" class="{{scopes.length > 3 ? 'scope-wrap' : 'scope-segmented'}}">
+              <view
+                class="{{scopes.length > 3 ? 'scope-pill' : 'scope-tab'}} {{!scope ? 'is-active' : ''}}"
+                hover-class="ui-hover-subtle"
+                aria-role="button"
+                aria-pressed="{{!scope}}"
+                data-id=""
+                bindtap="chooseScope"
+              >全部标注</view>
+              <view
+                wx:for="{{scopes}}"
+                wx:key="id"
+                class="{{scopes.length > 3 ? 'scope-pill' : 'scope-tab'}} {{scope === item.id ? 'is-active' : ''}}"
+                hover-class="ui-hover-subtle"
+                aria-role="button"
+                aria-pressed="{{scope === item.id}}"
+                data-id="{{item.id}}"
+                bindtap="chooseScope"
+              >{{item.name}}</view>
+            </view>
+
+            <view wx:if="{{matchStatus === 'ready' && (candidates.length || (patientSummary && patientSummary.isMultiView))}}" class="pr-card">
+              <view class="pr-head">
+                <view class="pr-title-wrap">
+                  <text class="pr-title">{{patientSummary && patientSummary.isMultiView ? '全患者皮节汇总' : '参考区域结果'}}</text>
+                  <text wx:if="{{patientSummary && patientSummary.isMultiView}}" class="pr-sub">{{patientSummary.viewsSummaryText}}</text>
+                </view>
+                <view wx:if="{{patientSummary && patientSummary.isMultiView}}" class="ui-segmented summary-mode-segmented">
+                  <view
+                    class="ui-segmented-item summary-mode-tab {{summaryTab === 'patient' ? 'is-active' : ''}}"
+                    aria-role="button"
+                    data-tab="patient"
+                    bindtap="switchSummaryTab"
+                  >整体汇总</view>
+                  <view
+                    class="ui-segmented-item summary-mode-tab {{summaryTab === 'view' ? 'is-active' : ''}}"
+                    aria-role="button"
+                    data-tab="view"
+                    bindtap="switchSummaryTab"
+                  >当前面</view>
+                </view>
+              </view>
+
+              <!-- 整体汇总：自然展开全部皮节；不显示仅属于当前单面的覆盖率 -->
+              <block wx:if="{{patientSummary && patientSummary.isMultiView && summaryTab === 'patient'}}">
+                <view wx:if="{{patientSummary.dermatomes.length}}" class="pr-list">
+                  <view wx:for="{{patientSummary.dermatomes}}" wx:key="key" class="patient-dermatome-row">
+                    <text class="patient-dermatome-name">{{item.fullName}}</text>
+                    <view class="patient-breakdown-pills">
+                      <text wx:for="{{item.viewBreakdowns}}" wx:for-item="bd" wx:key="view" class="patient-breakdown-pill ui-num">{{bd.label}} {{bd.ratioText}}</text>
+                    </view>
+                  </view>
+                </view>
+                <view wx:else class="patient-summary-empty">已放视面暂无匹配皮节</view>
+                <text class="patient-summary-note">正/背面与侧面投影平面不同，占比按视面分别列示，不直接相加。</text>
+              </block>
+
+              <!-- 当前面：覆盖率 + 全部皮节行；点击行即在上方人体图单独高亮 -->
+              <block wx:else>
+                <view class="pr-view-summary">
+                  <text class="phone-summary-count ui-num">{{viewLabel}} · {{candidates.length}} 个参考区域</text>
+                  <text class="coverage-pill">{{coverageStatus === 'partial' ? '部分覆盖' : coverageStatus === 'full' ? '完整覆盖' : '参考'}}</text>
+                  <text wx:if="{{hasCoverage}}" class="pr-cov ui-num">覆盖 {{coveredText}} · 未覆盖 {{uncoveredText}}</text>
+                </view>
+                <view wx:if="{{hasCoverage}}" class="phone-summary-line" aria-hidden="true">
+                  <view
+                    class="coverage-bar-fill"
+                    style="width:{{coveredText === '<0.01%' ? '1%' : coveredText === '>99.99%' ? '100%' : coveredText}};"
+                  ></view>
+                </view>
+
+                <view wx:if="{{selected}}" class="selected-bar">
+                  <text class="selected-bar-text ui-num">{{selectedName}} · {{selectedRatio}}</text>
+                  <view class="selected-bar-actions">
+                    <view class="mini-tool-btn {{isRegionZoomed ? 'is-zoomed' : ''}}" hover-class="ui-hover-secondary" aria-role="button" bindtap="focusSelected">{{isRegionZoomed ? '回到全身' : '放大区域'}}</view>
+                    <view class="mini-tool-btn" hover-class="ui-hover-secondary" aria-role="button" bindtap="showAll">查看全部</view>
+                  </view>
+                </view>
+
+                <view wx:if="{{candidates.length}}" class="pr-list">
+                  <view
+                    wx:for="{{candidates}}"
+                    wx:key="id"
+                    class="pr-row {{selected === item.id ? 'is-selected' : ''}} {{(!sceneReady || preparingView || infoOpen) ? 'is-disabled' : ''}}"
+                    hover-class="ui-hover-secondary"
+                    aria-role="button"
+                    aria-pressed="{{selected === item.id}}"
+                    data-id="{{item.id}}"
+                    bindtap="chooseCandidate"
+                  >
+                    <view class="pr-row-main">
+                      <view class="pr-dot" style="background-color:{{item.color}};"></view>
+                      <text class="pr-name">{{item.name || item.label}}</text>
+                      <text class="pr-side">{{item.side === 'left' ? '左侧' : item.side === 'right' ? '右侧' : '未指定'}}</text>
+                      <text wx:if="{{selected === item.id}}" class="pr-hint">高亮中</text>
+                      <text class="pr-ratio ui-num">{{item.ratio}}</text>
+                    </view>
+                    <view class="pr-bar" aria-hidden="true">
+                      <view class="pr-bar-fill" style="width:{{item.barPercent}}%;"></view>
+                    </view>
+                  </view>
+                </view>
+                <view wx:else class="patient-summary-empty">当前面暂无匹配结果</view>
+              </block>
+            </view>
+
+            <view wx:if="{{completedCount === 0}}" class="empty-view-card">
+              <text class="empty-title">{{viewLabel}}暂无标注记录</text>
+              <view class="empty-view-actions">
+                <button class="ui-btn ui-btn-secondary empty-view-btn" hover-class="ui-hover-secondary" bindtap="openCurrentViewGuide" disabled="{{loading || openingPlacement || dialogOpen || infoOpen}}">补充{{viewLabel}}标注</button>
+              </view>
+            </view>
+            <view wx:elif="{{matchStatus === 'ready' && !candidates.length && !(patientSummary && patientSummary.isMultiView)}}" class="empty-card">
+              <text class="empty-title">暂无匹配结果</text>
+              <text class="empty-desc">当前参考图谱没有匹配到这片标注。</text>
+            </view>
+
+            <view wx:if="{{!guideConfirmMode && supplementTargets.length}}" class="supplement-card">
+              <view class="supplement-card-title">还有其他部位皮疹？可继续补充</view>
+              <view class="supplement-grid">
+                <button
+                  wx:for="{{supplementTargets}}"
+                  wx:key="view"
+                  class="supplement-option-btn {{supplementTargets.length % 2 === 1 && index === supplementTargets.length - 1 ? 'is-span-full' : ''}}"
+                  hover-class="ui-hover-secondary"
+                  disabled="{{loading || openingPlacement || dialogOpen || infoOpen || preparingView || debugEnabled}}"
+                  data-view="{{item.view}}"
+                  bindtap="openSupplementSheet"
+                >{{item.label}}</button>
+              </view>
+            </view>
+
+            <view class="reference-note pr-note">{{hasAIPlacement ? '图片轮廓经人工确认位置。参考结果不用于诊断。' : '参考结果不用于诊断。'}}</view>
+          </view>
+        </scroll-view>
+
         <!-- 2. 宽屏独立滚动报告表格区（手机端隐藏，手机端使用视口左右临床微卡轨道） -->
         <scroll-view wx:if="{{resultMode}}" class="inspector-scroll wide-only-table" scroll-y enhanced show-scrollbar="{{false}}">
           <view class="inspector-scroll-inner">
@@ -423,6 +547,22 @@
 
         <!-- 3. 底部吸底操作栏 -->
         <view class="ui-sticky-footer annotate-footer">
+          <!-- 操作区内“继续补充其他面”可选卡片（对齐 ai-annotate / placement 视觉，严禁叠在画布上） -->
+          <view wx:if="{{resultMode && !guideConfirmMode && supplementTargets.length}}" class="supplement-card wide-footer-only">
+            <view class="supplement-card-title">还有其他部位皮疹？可继续补充</view>
+            <view class="supplement-grid">
+              <button
+                wx:for="{{supplementTargets}}"
+                wx:key="view"
+                class="supplement-option-btn {{supplementTargets.length % 2 === 1 && index === supplementTargets.length - 1 ? 'is-span-full' : ''}}"
+                hover-class="ui-hover-secondary"
+                disabled="{{loading || openingPlacement || dialogOpen || infoOpen || preparingView || debugEnabled}}"
+                data-view="{{item.view}}"
+                bindtap="openSupplementSheet"
+              >{{item.label}}</button>
+            </view>
+          </view>
+
           <block wx:if="{{phase === 'review'}}">
             <view wx:if="{{matchingAllowed && (!resultMode || matchStatus === 'error')}}" class="footer-row is-two">
               <button class="ui-btn ui-btn-secondary btn-two-left" hover-class="ui-hover-secondary" bindtap="continueEditing" disabled="{{dialogOpen || infoOpen}}">修改标注</button>
@@ -434,7 +574,7 @@
                 disabled="{{loading || dialogOpen || infoOpen || preparingView || debugEnabled}}"
               >{{loading ? '计算中…' : matchStatus === 'error' ? '重试匹配' : '计算参考区域'}}</button>
             </view>
-            <!-- 结果态 3 按钮：修改标注 + 调整 AI 标注位置（次级）+ 结束流程（主按钮） -->
+            <!-- 结果态 3 按钮：修改标注 + 调整图片标注位置（次级）+ 结束流程（主按钮） -->
             <view wx:elif="{{editableAIId}}" class="footer-row is-three">
               <button class="ui-btn ui-btn-secondary btn-three-side" hover-class="ui-hover-secondary" bindtap="continueEditing" disabled="{{dialogOpen || infoOpen}}">修改标注</button>
               <button
@@ -442,7 +582,7 @@
                 hover-class="ui-hover-secondary"
                 bindtap="editAIPlacement"
                 disabled="{{loading || openingPlacement || dialogOpen || infoOpen || preparingView || debugEnabled}}"
-              >{{editableAIName}}</button>
+              ><text class="label-phone">调整位置</text><text class="label-wide">{{editableAIName}}</text></button>
               <button
                 class="ui-btn ui-btn-primary btn-three-end"
                 hover-class="ui-hover-primary"
@@ -484,7 +624,7 @@
             >完成标注</button>
           </view>
 
-          <view class="reference-note">{{hasAIPlacement ? '图片轮廓经人工确认位置。参考结果不用于诊断。' : '参考结果不用于诊断。'}}</view>
+          <view class="reference-note wide-footer-only">{{hasAIPlacement ? '图片轮廓经人工确认位置。参考结果不用于诊断。' : '参考结果不用于诊断。'}}</view>
         </view>
         </block>
       </view>

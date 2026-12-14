@@ -99,3 +99,31 @@ test("V7.1.1 six target window sizes preserve exact body projection and inverse 
     assert.ok(width <= windowWidth && height <= windowHeight);
   }
 });
+
+test("portrait result layout is isolated from the wide split via the exact complement media query", () => {
+  const wxml = read("miniprogram/packages/clinical/pages/annotate/annotate.wxml");
+  const css = read("miniprogram/packages/clinical/pages/annotate/annotate.wxss");
+  // Floating rails are gone; the canvas owns the full row.
+  assert.doesNotMatch(wxml, /class="rail rail-/);
+  assert.doesNotMatch(wxml, /点击两侧标签/);
+  // One unified phone scroll area holds result card, supplement card and disclaimer.
+  assert.match(wxml, /<scroll-view[^>]*class="phone-result-scroll"[^>]*scroll-y enhanced/);
+  const phoneScroll = wxml.slice(wxml.indexOf('class="phone-result-scroll"'), wxml.indexOf("wide-only-table"));
+  assert.match(phoneScroll, /class="supplement-card"/);
+  assert.match(phoneScroll, /reference-note pr-note/);
+  assert.match(phoneScroll, /bindtap="chooseCandidate"/);
+  assert.doesNotMatch(phoneScroll, /<scroll-view[\s\S]*<scroll-view/);
+  // Wide result UI is still present untouched.
+  assert.match(wxml, /class="inspector-scroll wide-only-table"/);
+  assert.match(wxml, /class="summary-card wide-only-summary"/);
+  // Phone-only rules live exclusively inside the complement of the wide query.
+  const phoneStart = css.indexOf("@media (max-width: 679px), (max-height: 519px)");
+  assert.ok(phoneStart > 0);
+  const phoneCss = css.slice(phoneStart);
+  assert.match(phoneCss, /\.annotate-workspace\.is-result \.result-stage\s*\{[^}]*flex:\s*0 0 46%/);
+  assert.match(phoneCss, /\.inspector-top\.is-result[^{]*\{[^}]*display:\s*none/);
+  assert.match(phoneCss, /\.footer-row\.is-three\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.doesNotMatch(css.slice(0, phoneStart), /\.annotate-workspace\.is-result \.result-stage/);
+  assert.doesNotMatch(css, /\.footer-row\.is-three\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /@media\s*\(min-width:\s*680px\)\s*and\s*\(min-height:\s*520px\)\s*\{\s*\.annotate-workspace\s*\{[^}]*flex-direction:\s*row/);
+});

@@ -157,7 +157,7 @@ async function firstResult(t,initial){
 }
 for(const [initial,target,labels] of [
  ['front','back',['背面','侧面']],['front',left,['背面','侧面']],['back',right,['正面','侧面']],['back','front',['正面','侧面']],
- [left,'front',['正面','背面']],[right,'back',['正面','背面']],
+ [left,'front',['正面','背面','右侧腰腹']],[right,'back',['正面','背面','左侧腰腹']],
 ]){
  test(`result on ${initial} supplements ${target} with a new photo and updates both results`,async t=>{
   const {p,routes}=await firstResult(t,initial);
@@ -169,15 +169,13 @@ for(const [initial,target,labels] of [
   assert.equal(p.data.view,target);
   assert.equal(p.data.guideTargetView,target);
   assert.equal(p.data.guideConfirmMode,true);
-  if((initial==='back'&&target===right)||(initial===right&&target==='back')){
-   assert.deepEqual(p.data.referenceBands,[]);
-   assert.equal(p.data.guideAdjustable,false);
-  }
+  assert.ok(p.data.referenceBands.length>0);
+  assert.equal(p.data.guideAdjustable,true);
   const adjustable=p.data.guideAdjustable;
   if(adjustable){
    const before=p.data.referenceBands[0].minY;
    p.nudgeGuideDown();
-   near(p.data.referenceBands[0].minY,before+.015);
+   near(p.data.referenceBands[0].minY,Math.min(.99,before+.015));
    p.confirmGuideHeight();
   }
   const bands=p.data.referenceBands;
@@ -228,7 +226,7 @@ test('side selector, cancel and manual supplement keep the original result and i
  await p.finish();
  assert.equal(p.data.matchStatus,'ready');
  assert.equal(p.data.layer.completed.length,1);
- assert.deepEqual(p.data.supplementTargets.map(o=>o.view),['back']);
+ assert.deepEqual(p.data.supplementTargets.map(o=>o.view),['back',left]);
  p.switchView(event('front'));
  assert.equal(p.data.layer.completed[0],original);
  assert.deepEqual(p.data.supplementTargets.map(o=>o.view),['back',left]);
@@ -349,8 +347,8 @@ test('each confirmed photo immediately matches every saved view in the same sess
  for(const [index,view] of ['front','back',left,right].entries()){
   const {p,requests,routes,source}=placePhoto(t,view);
   await flush();
-  if(view===left)assert.equal(p.data.referenceBands[0].sourceView,'front','back has no calibrated side height');
-  if(view===right)assert.equal(p.data.referenceBands[0].sourceView,'front','left does not imply a right-side match');
+  if(view===left)assert.equal(p.data.referenceBands[0].sourceView,'back','back shares whole-body vertical axis with lateral');
+  if(view===right)assert.equal(p.data.referenceBands[0].sourceView,'back','left does not imply a right-side match');
   await p.confirmPosition();
   const s=annotationSession.snapshot();
   sid??=s.sessionId;
@@ -406,9 +404,9 @@ function heightFixture(entries){
 }
 function near(measured,expected){assert.ok(Math.abs(measured-expected)<1e-12,`${measured} vs ${expected}`);}
 const mapping=registration.body_y_mapping;
-test('height lines use the published inverse and forward mapping with clipping and no cross-back interpolation',()=>{
+test('height lines use the published inverse and forward mapping with clipping across front and back',()=>{
  const bounds=[mapping.offset,mapping.offset+mapping.scale];
- const f=heightFixture([['front','below',.65,.85,9],['front','clip',.2,.35,5],['front','middle',.36,.42,4],['back','recent-back',.31,.5,10]]);
+ const f=heightFixture([['front','below',.65,.85,9],['front','clip',.2,.35,5],['front','middle',.36,.42,4],['back','old-back',.31,.45,2]]);
  const bands=extractOppositeHeightBands(f,left,0,mapping);
  assert.deepEqual(bands.map(b=>[b.id,b.sourceView]),[['clip','front'],['middle','front']]);
  assert.equal(bands[0].minY,0);
@@ -416,6 +414,11 @@ test('height lines use the published inverse and forward mapping with clipping a
  near(bands[1].minY,(.36-bounds[0])/mapping.scale);
  assert.equal(extractOppositeHeightBands(f,left,0,mapping),bands,'immutable snapshots reuse the cached group');
  assert.deepEqual(extractOppositeHeightBands(f,left),[]);
+ const backRecent=heightFixture([['front','clip',.2,.35,5],['back','recent-back',.31,.45,10]]);
+ const backBands=extractOppositeHeightBands(backRecent,left,0,mapping);
+ assert.deepEqual(backBands.map(b=>[b.id,b.sourceView]),[['recent-back','back']]);
+ near(backBands[0].minY,(.31-bounds[0])/mapping.scale);
+ near(backBands[0].maxY,(.45-bounds[0])/mapping.scale);
  const beyond=heightFixture([['front','outside',bounds[1]+.01,.9,1]]);
  assert.deepEqual(extractOppositeHeightBands(beyond,left,0,mapping),[]);
  const atEdge=heightFixture([['front','edge',.1,bounds[0],1]]);
@@ -425,7 +428,9 @@ test('height lines use the published inverse and forward mapping with clipping a
  assert.deepEqual(chosen.map(b=>b.id),['right']);
  near(chosen[0].minY,bounds[0]+.5*mapping.scale);
  near(chosen[0].maxY,bounds[0]+.8*mapping.scale);
- assert.deepEqual(extractOppositeHeightBands(other,right,0,mapping),[]);
+ assert.deepEqual(extractOppositeHeightBands(other,right,0,mapping).map(b=>b.id),['old-back']);
+ const onlySides=heightFixture([[left,'only-left',.2,.4,3]]);
+ assert.deepEqual(extractOppositeHeightBands(onlySides,right,0,mapping),[]);
  const changed={...other,views:{...other.views,[left]:{completed:[{...other.views[left].completed[0],confirmedRevision:7}]}}};
  assert.equal(referenceBandsFor(changed,'front',mapping)[0].sourceView,left);
 });
@@ -465,4 +470,34 @@ test('a front supplement projects the latest confirmed lateral geometry while ph
  assert.equal(target.data.showHeightGuide,false);
  assert.deepEqual(placementSession.read(target.data.draftId).draft.transform,moved);
  assert.equal(annotationSession.snapshot().views[left].completed[0],saved);
+});
+
+test('landmark labels sit beyond the outer end of the tick, never over the torso or lesion', () => {
+  const side = parseLateralMetadata(metadata);
+  const placed = [];
+  const ctx = {
+    save() {}, restore() {}, setLineDash() {}, beginPath() {}, stroke() {}, moveTo() {}, lineTo() {},
+    measureText() { return { width: 24 }; },
+    fillText(label, x, y) { placed.push({ label, x, y, font: ctx.font, fill: ctx.fillStyle }); },
+  };
+  for (const view of [left, right]) {
+    placed.length = 0;
+    const vp = fitViewport(360, 420, getBodyModel(view));
+    drawVisualGuides(ctx, vp, side.guides[view]);
+    const w = vp.logicalWidth * vp.scale;
+    assert.deepEqual(placed.map(p => p.label).sort(), ['脐水平', '胸部前缘', '髂嵴／腰线'].sort());
+    for (const p of placed) {
+      const guide = side.guides[view].find(g => g.style === 'landmark' && ({ nipple_line: '胸部前缘', umbilicus_level: '脐水平', iliac_crest_waist: '髂嵴／腰线' })[g.id] === p.label);
+      const first = guide.points[0], last = guide.points[guide.points.length - 1];
+      const startX = vp.offsetX + first[0] * w, endX = vp.offsetX + last[0] * w;
+      const outward = last[0] < first[0] ? -1 : 1;
+      // Text box [x, x+24] must not intersect the tick's skin-side start.
+      if (outward < 0) assert.ok(p.x + 24 <= startX, `${view} ${p.label}`);
+      else assert.ok(p.x >= startX, `${view} ${p.label}`);
+      assert.ok(p.x >= 2 && p.x + 24 <= vp.viewportWidth - 2);
+      assert.equal(p.font, '9px sans-serif');
+      assert.match(p.fill, /^rgba\(/);
+      void endX;
+    }
+  }
 });

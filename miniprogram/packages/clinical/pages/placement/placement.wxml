@@ -34,16 +34,13 @@
               <view class="ui-segmented-item {{view === 'right_lateral_torso' ? 'is-active' : ''}}"
                 aria-role="button" aria-pressed="{{view === 'right_lateral_torso'}}" data-view="right_lateral_torso" catchtap="switchView">右侧</view>
             </view>
-            <text wx:if="{{sidePending}}" class="ui-side-review">侧面草案 · 待医审</text>
-            <view wx:if="{{visualGuides.length}}" class="ui-top-pill" aria-role="button"
-              aria-pressed="{{showVisualGuides}}" catchtap="toggleVisualGuides">{{showVisualGuides ? '隐藏参考线' : '显示参考线'}}</view>
           </view>
 
       <!-- 中间纯净画布区：严格保留 .body-canvas-slot 与 .overlay 零 padding/border -->
       <view class="stage-canvas-frame">
         <view class="body-canvas-slot">
-          <image wx:if="{{bodyImagePath && viewport}}" class="stage-body-fallback" src="{{bodyImagePath}}" style="{{bodyImageStyle}}" mode="scaleToFill" aria-label="人体模型"></image>
-          <image wx:elif="{{bodyImagePath}}" class="stage-body-preview" src="{{bodyImagePath}}" mode="contain" aria-label="人体模型"></image>
+          <image wx:if="{{bodyImagePath && viewport}}" class="stage-body-fallback" src="{{bodyImagePath}}" style="{{bodyImageStyle}}" mode="scaleToFill" aria-label="人体示意图"></image>
+          <image wx:elif="{{bodyImagePath}}" class="stage-body-preview" src="{{bodyImagePath}}" mode="contain" aria-label="人体示意图"></image>
         </view>
 
         <view wx:if="{{!viewport && !error}}" class="stage-loading">正在准备人体画布…</view>
@@ -83,20 +80,35 @@
     <view class="placement-inspector">
       <scroll-view class="placement-scroll" scroll-y enhanced show-scrollbar="{{false}}">
         <view class="placement-scroll-inner">
-          <view wx:if="{{!confirmed && referenceBands.length}}" class="ui-view-quick-actions">
-            <button class="ui-btn ui-btn-secondary ui-btn-sm" aria-pressed="{{showHeightGuide}}" bindtap="toggleHeightGuide">{{showHeightGuide ? '隐藏高度线' : '显示高度线'}}</button>
+          <view wx:if="{{!confirmed && referenceBands.length}}" class="height-guide-row {{heightOffset ? 'has-reset' : ''}}">
+            <button
+              class="assist-btn height-guide-toggle {{showHeightGuide ? 'is-active' : ''}}"
+              hover-class="ui-hover-secondary"
+              aria-pressed="{{showHeightGuide}}"
+              bindtap="toggleHeightGuide"
+            >{{showHeightGuide ? '隐藏高度线' : '显示高度线'}}</button>
             <block wx:if="{{showHeightGuide && heightAdjustable}}">
-              <button class="ui-btn ui-btn-secondary ui-btn-sm" data-direction="up" bindtap="nudgeHeightGuide">上移</button>
-              <button class="ui-btn ui-btn-secondary ui-btn-sm" data-direction="down" bindtap="nudgeHeightGuide">下移</button>
-              <button wx:if="{{heightOffset}}" class="ui-btn ui-btn-secondary ui-btn-sm" data-direction="reset" bindtap="nudgeHeightGuide">复位</button>
+              <button class="assist-btn height-guide-step" hover-class="ui-hover-secondary" data-direction="up" bindtap="nudgeHeightGuide">上移</button>
+              <button class="assist-btn height-guide-step" hover-class="ui-hover-secondary" data-direction="down" bindtap="nudgeHeightGuide">下移</button>
+              <button wx:if="{{heightOffset}}" class="assist-btn height-guide-step" hover-class="ui-hover-secondary" data-direction="reset" bindtap="nudgeHeightGuide">复位</button>
             </block>
           </view>
-          <button
-            class="focus-tool-btn {{focusBounds ? 'is-focused' : ''}}"
-            hover-class="ui-hover-secondary"
-            disabled="{{dragging || dialog}}"
-            bindtap="toggleFocus"
-          >{{focusBounds ? '查看全身' : '放大轮廓'}}</button>
+
+          <view class="canvas-assist-row">
+            <button
+              class="assist-btn focus-tool-btn {{focusBounds ? 'is-focused' : ''}}"
+              hover-class="ui-hover-secondary"
+              disabled="{{dragging || dialog}}"
+              bindtap="toggleFocus"
+            >{{focusBounds ? '查看全身' : '放大轮廓'}}</button>
+            <button
+              wx:if="{{isLateral && visualGuides.length}}"
+              class="assist-btn focus-tool-btn {{showVisualGuides ? 'is-focused' : ''}}"
+              hover-class="ui-hover-secondary"
+              aria-pressed="{{showVisualGuides}}"
+              bindtap="toggleVisualGuides"
+            >{{showVisualGuides ? '隐藏参考线' : '显示参考线'}}</button>
+          </view>
 
           <view wx:if="{{error}}" class="placement-warning">
             <text>{{error}}</text>
@@ -157,33 +169,57 @@
             <view class="hint-box" wx:if="{{!overlayReady && !error}}">正在准备标注轮廓。</view>
             <view class="hint-box" wx:else>按住橙色范围拖动调整；尺寸和方向仅影响本次放置。</view>
           </block>
+
+          <!-- 可选补充其他面：对齐 ai-annotate 浅灰圆角卡片 + 2 列白色圆角按钮 -->
+          <view wx:if="{{!editingSaved && !error && supplementOptions.length}}" class="supplement-card">
+            <view class="supplement-card-head">
+              <text class="supplement-card-title">还有其他部位皮疹？可继续补充</text>
+              <text class="supplement-card-sub">点击自动保存当前面</text>
+            </view>
+            <view class="supplement-grid">
+              <button
+                wx:for="{{supplementOptions}}"
+                wx:key="view"
+                class="supplement-option-btn {{supplementOptions.length % 2 === 1 && index === supplementOptions.length - 1 ? 'is-span-full' : ''}} {{item.placed ? 'is-placed' : ''}}"
+                hover-class="ui-hover-secondary"
+                disabled="{{(!confirmed && ((!valid && !needsClip) || !viewport || !overlayReady)) || dragging || dialog || calculating || opening}}"
+                data-view="{{item.view}}"
+                bindtap="onTapSupplementView"
+              >{{item.buttonText}}</button>
+            </view>
+          </view>
         </view>
       </scroll-view>
 
-      <!-- 吸底操作栏：左 38% 重置调整 + 右 62% 确认位置 -->
-      <view wx:if="{{!confirmed && !error}}" class="ui-sticky-footer placement-footer">
-        <button
-          class="ui-btn ui-btn-secondary reset-btn"
-          hover-class="ui-hover-secondary"
-          bindtap="reset"
-          disabled="{{dialog || dragging}}"
-        >重置调整</button>
-        <button
-          class="ui-btn ui-btn-primary confirm-btn"
-          hover-class="ui-hover-primary"
-          disabled="{{(!valid && !needsClip) || !viewport || !overlayReady || dragging || dialog || calculating}}"
-          bindtap="confirmPosition"
-        >{{needsClip ? '检查越界并确认' : '确认标注位置'}}</button>
+      <!-- 吸底操作栏：已放视图状态条 + 精简双按钮（严禁叠在画布上） -->
+      <view wx:if="{{!confirmed && !error}}" class="ui-sticky-footer placement-footer-wrap">
+        <view wx:if="{{placedSummaryText}}" class="placed-summary-bar">{{placedSummaryText}}</view>
+        <view class="placement-footer">
+          <button
+            class="ui-btn ui-btn-secondary reset-action-btn"
+            hover-class="ui-hover-secondary"
+            bindtap="reset"
+            disabled="{{dialog || dragging || calculating || opening}}"
+          >{{editingSaved ? '重置调整' : '重置'}}</button>
+          <button
+            class="ui-btn ui-btn-primary confirm-action-btn"
+            hover-class="ui-hover-primary"
+            disabled="{{(!valid && !needsClip) || !viewport || !overlayReady || dragging || dialog || calculating || opening}}"
+            loading="{{calculating}}"
+            bindtap="confirmAndCalculateAll"
+          >{{needsClip ? '检查越界并计算' : (plannedViewCount > 1 ? '计算全部（' + plannedViewCount + ' 面）' : '完成并计算')}}</button>
+        </view>
       </view>
 
       <view wx:if="{{confirmed}}" class="ui-sticky-footer placement-footer-confirmed">
+        <view wx:if="{{placedSummaryText}}" class="placed-summary-bar">{{placedSummaryText}}</view>
         <button
           class="ui-btn ui-btn-primary ui-btn-block"
           hover-class="ui-hover-primary"
           loading="{{calculating}}"
           disabled="{{opening || calculating}}"
-          bindtap="confirmPosition"
-        >{{calculating ? '计算中…' : '查看结果 / 重试计算'}}</button>
+          bindtap="confirmAndCalculateAll"
+        >{{calculating ? '计算中…' : (savedViewCount > 1 ? '计算全部（' + savedViewCount + ' 面）' : '查看结果 / 重试计算')}}</button>
         <button
           class="ui-btn ui-btn-ghost ui-btn-sm ui-btn-block"
           hover-class="ui-hover-ghost"

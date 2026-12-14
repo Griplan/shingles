@@ -1,5 +1,5 @@
 import {PhotoTransport,PhotoSession,PhotoResult,ConfirmedPhoto,PhotoPrompts,PhotoBox,PhotoPoint,PHOTO_SPACE,BrushStroke,InferenceStrategy} from "../../../types/ai";
-import {AIRequestError} from "../../../services/ai";
+import {AIRequestError,sanitizeUserMessage} from "../../../services/ai";
 import {usablePhotoBox} from "../../../utils/photo-coordinate";
 export const NO_USABLE_CONTOUR_MESSAGE="轮廓提取失败，请重新圈选。";
 export const AI_WARNINGS:Record<string,string>={EMPTY_MASK:"该候选没有可用轮廓，请调整提示",CONTOUR_FAILED:"该候选轮廓无效，请重新提取",
@@ -67,7 +67,7 @@ export class AIPhotoFlow {
    if(!Number.isFinite(s.image.width)||!Number.isFinite(s.image.height)||s.image.width<8||s.image.height<8){await this.release(s);throw new Error("照片尺寸异常，请重新上传");}
    this.session=s;this.phase="ready";
    if(this.strategy==="full_image"&&!this.running)void this.prewarm(s);
-  }catch(e){if(generation!==this.generation)return;this.phase="empty";this.error=(e as Error).message;}
+  }catch(e){if(generation!==this.generation)return;this.phase="empty";this.error=sanitizeUserMessage((e as Error).message);}
   this.notify();
  }
  edit(box:PhotoBox|null,point:PhotoPoint|null){
@@ -147,9 +147,9 @@ export class AIPhotoFlow {
    if(!current())return;
    this.phase="ready";
    const error=e instanceof AIRequestError?e:null;
-   const notice=error?.status===504||error?.code==="AI_TIMEOUT"?"分割响应超时，请重试":
-    error?.status===429?(error.code==="RATE_LIMITED"?error.message:"AI 正在处理中，请稍候重试"):"";
-   this.error=notice||(e as Error).message;
+   const notice=error?.status===504||error?.code==="AI_TIMEOUT"?"轮廓提取超时，可重试或重新圈选":
+    error?.status===429?(error.code==="RATE_LIMITED"?sanitizeUserMessage(error.message):"当前处理较忙，可重试提取或重新圈选"):"";
+   this.error=sanitizeUserMessage(notice||(e as Error).message);
    this.segmentRetry=!!notice;
    this.notify();
    if(notice&&current())this.retryNotice(notice);
@@ -162,7 +162,7 @@ export class AIPhotoFlow {
   const serial=++this.previewSerial,g=this.generation;this.selected=id;this.previewing=true;this.error="";this.notify();
   try{const path=await this.api.asset(s,id,r.result_id,r.candidates.find(c=>c.candidate_id===id)?.edit_revision||0);if(g!==this.generation||serial!==this.previewSerial){this.api.forget(path);return;}
    if(this.maskPath&&this.maskPath!==path)this.api.forget(this.maskPath);this.maskPath=path;
-  }catch(e){if(g!==this.generation||serial!==this.previewSerial)return;if(this.maskPath)this.api.forget(this.maskPath);this.maskPath="";this.error=(e as Error).message;}
+  }catch(e){if(g!==this.generation||serial!==this.previewSerial)return;if(this.maskPath)this.api.forget(this.maskPath);this.maskPath="";this.error=sanitizeUserMessage((e as Error).message);}
   this.previewing=false;
   this.notify();
  }
@@ -191,7 +191,7 @@ export class AIPhotoFlow {
    this.result={...r,candidates:r.candidates.map(c=>c.candidate_id===id?result.candidate:c)};
    this.corrections.set(id,JSON.parse(JSON.stringify(strokes)) as BrushStroke[]);this.pendingCorrection=null;this.phase="ready";
    await this.preview(id);
-  }catch(e){if(g!==this.generation||serial!==this.editSerial)return;this.phase="ready";this.error=(e as Error).message+"；本次修正尚未确认，可重试或恢复原轮廓";}
+  }catch(e){if(g!==this.generation||serial!==this.editSerial)return;this.phase="ready";this.error=sanitizeUserMessage((e as Error).message)+"；本次修正尚未确认，可重试或恢复原轮廓";}
   if(g===this.generation&&serial===this.editSerial)this.notify();
  }
  async confirm(){
@@ -206,7 +206,7 @@ export class AIPhotoFlow {
      (c.correction?.edit_revision||0)!==editRevision)
        throw new Error("确认结果与当前照片不一致，请重新提取");
    this.confirmed=c;this.phase="confirmed";
-  }catch(e){if(g!==this.generation||rev!==this.revision)return;this.phase="ready";this.error=(e as Error).message;}
+  }catch(e){if(g!==this.generation||rev!==this.revision)return;this.phase="ready";this.error=sanitizeUserMessage((e as Error).message);}
   this.notify();
  }
  /**

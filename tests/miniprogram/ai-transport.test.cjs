@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
-const {aiTransport}=require(path.join(process.env.DERMATOME_BUILD_DIR,'services/ai.js'));
+const {aiTransport,AIRequestError,sanitizeUserMessage,SAFE_FALLBACK_ERROR}=require(path.join(process.env.DERMATOME_BUILD_DIR,'services/ai.js'));
 const formal=require('./formal-auth-fixtures.cjs');
 function harness(){const calls=[],removed=[];const sid='a'.repeat(32),photo='b'.repeat(32);const image={width:100,height:80,oriented_rgb_sha256:'c'.repeat(64)};
  global.wx={getAccountInfoSync:()=>({miniProgram:{envVersion:'develop'}}),getSystemInfoSync:()=>({platform:'devtools'}),login:formal.login,
@@ -45,5 +45,32 @@ test('prewarm and segment use the existing authenticated photo session and exact
  assert.deepEqual(calls.at(-1).data,{photo_id:s.photo_id,prompts,prompt_revision:2,request_id:'r2',strategy:'full_image',image_key:key});
  await aiTransport.segment(s,prompts,3,'r3','context_crop',key);
  assert.equal(Object.hasOwn(calls.at(-1).data,'image_key'),false);
+ aiTransport.forget(s.localPhoto);
+});
+
+test('backend AI error codes and raw AI/model messages are sanitized to neutral user text',async()=>{
+ const sensitiveRe=/(?:^|[^a-z0-9_])ai(?:$|[^a-z0-9_])|人工智能|大模型|深度合成|深度学习|AIGC|MobileSAM|模型|算法|智能/i;
+ for(const raw of ['当前后端未配置AI运行环境','AI上传依赖未安装','模型预热未完成','AI仅开放开发测试','智能分割失败']){
+  assert.equal(sanitizeUserMessage(raw),SAFE_FALLBACK_ERROR);
+  assert.equal(new AIRequestError(503,'AI_UNAVAILABLE',raw).message,SAFE_FALLBACK_ERROR);
+ }
+ assert.equal(sanitizeUserMessage('当前处理较忙，请稍后重试'),'当前处理较忙，请稍后重试');
+ harness();const s=await aiTransport.open('local.jpg');
+ const prompts={coordinate_space:'photo_oriented_normalized_v1',points:[],box:{xMin:.2,yMin:.3,xMax:.6,yMax:.7}};
+ for(const [status,code,msg] of [
+  [403,'AI_DISABLED','AI仅开放开发测试；请使用手动标注'],
+  [503,'AI_UNAVAILABLE','当前后端未配置AI运行环境，仍可使用手动标注'],
+  [429,'AI_BUSY','AI 正在处理中'],
+  [504,'AI_TIMEOUT','AI 模型超时'],
+  [409,'PHOTO_EXISTS','请为新照片建立新会话'],
+  [404,'ASSET_NOT_FOUND','预览图片已失效'],
+  [500,'UNKNOWN_NEW_CODE','未知AI内部错误'],
+ ]){
+  wx.request=formal.wrapRequest(o=>o.success({statusCode:status,data:{error:{code,message:msg}}}));
+  await assert.rejects(aiTransport.segment(s,prompts,1,'r_err'),err=>{
+   assert.equal(sensitiveRe.test(err.message),false,`leaked sensitive term in: ${err.message}`);
+   return true;
+  });
+ }
  aiTransport.forget(s.localPhoto);
 });
