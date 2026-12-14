@@ -15,9 +15,9 @@
   <view class="notice index-notice">本系统不提供临床确诊。当前参考图谱尚待医学审核；几何覆盖比例不代表医学置信度。</view>
 
   <view class="index-actions">
-    <navigator class="action index-primary-cta" url="/pages/select/select">进入人体模型</navigator>
+    <navigator class="action index-primary-cta" url="/pages/select/select">进入人体图谱</navigator>
     <view wx:if="{{atlasPreviewAllowed}}" class="atlas-test-entry" aria-role="button" bindtap="openAtlasPreview">神经图谱测试 · 开发预览</view>
   </view>
 
-  <view class="footnote index-privacy">手动匹配仅发送标注坐标和版本信息。经您同意后，照片上传至项目后端，仅用于本次自动化轮廓提取。确认轮廓并建立放置草稿后会请求删除照片会话，未完成的闲置会话由服务端自动回收。在线测试仅可使用公开授权或合成图片，请勿上传患者照片或身份信息。</view>
+  <view class="footnote index-privacy">手动匹配仅发送标注坐标和版本信息。经您同意后，照片上传至项目后端，仅用于本次轮廓提取。确认轮廓并建立放置草稿后会请求删除照片会话，未完成的闲置会话由服务端自动回收。在线测试仅可使用公开授权或合成图片，请勿上传患者照片或身份信息。</view>
 </view>

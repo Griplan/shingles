@@ -1,4 +1,9 @@
-import {getBodyModel} from "../../../../data/body-models";
+import {drawVisualGuides} from "../../../../components/body-canvas/visual-guide-render";
+import {drawLesions} from "../../../../components/body-canvas/lesion-render";
+import {isBodyView} from "../../../../types/dermatome";
+import type {VisualGuide} from "../../../../types/visual-guides";
+import type {AnnotationLayer} from "../../../../types/annotation";
+import {getBodyModel} from "../../../../data/clinical-body-models";
 import {NormalizedPoint,ViewportTransform} from "../../../../types/dermatome";
 import {PlacementTransform,PreparedPhotoGeometry} from "../../../../types/placement";
 import {placementSession} from "../../state/placement-session";
@@ -17,11 +22,13 @@ const states=new WeakMap<object,Runtime>();
 Component({
  properties:{view:{type:String,value:"front"},draftId:String,prepared:{type:null,value:null as PreparedPhotoGeometry|null},
   transform:{type:null,value:null as PlacementTransform|null},viewport:{type:null,value:null as ViewportTransform|null},
+  annotation:{type:null,value:null as AnnotationLayer|null},
+  visualGuides:{type:Array,value:[] as VisualGuide[]},
   referenceBands:{type:Array,value:[] as HeightReferenceBand[]},
-  interactionKey:String,revision:Number,layoutRevision:Number,disabled:Boolean},
+  interactionKey:String,revision:Number,layoutRevision:Number,disabled:Boolean,confirmed:Boolean},
  observers:{
   "view,draftId,prepared,transform,viewport,interactionKey,revision,layoutRevision,disabled"(){this.syncInput();this.queueDraw();},
-  "referenceBands"(){this.queueDraw();},
+  "referenceBands,visualGuides,annotation,confirmed"(){this.queueDraw();},
  },
  lifetimes:{created(){states.set(this,{alive:false,visible:true,pending:false,epoch:0,inputKey:"",queue:Promise.resolve(),node:null,ctx:null,initializing:null,
   frame:null,timer:null,frameEpoch:0,preview:null,source:null,sourceKey:"",local:null,localRevision:-1,rect:null,start:null,base:null,delta:{x:0,y:0},dragging:false});},
@@ -84,17 +91,23 @@ Component({
       snapshot.viewportKey===JSON.stringify(this.properties.viewport);
     if(!stillCurrent){if(states.get(this)===s&&s.visible)this.queueDraw();return;}
     if(!s.node||!s.ctx){this.reportReady("error",snapshot);return;}
-    const v=this.properties.viewport,p=this.sourceGeometry(),t=s.local||this.properties.transform,node=s.node,ctx=s.ctx;
-    if(!v||!p||!t){this.reportReady("waiting",snapshot);return;}
+    const {confirmed,viewport:v}=this.properties;
+    const p=confirmed?null:this.sourceGeometry(),t=s.local||this.properties.transform,node=s.node,ctx=s.ctx;
+    if(!v||(!confirmed&&(!p||!t))){this.reportReady("waiting",snapshot);return;}
     const {dpr,width:w,height:h}=canvasBackingSize(v.viewportWidth,v.viewportHeight,windowPixelRatio());
     if(node.width!==w)node.width=w;if(node.height!==h)node.height=h;
-    if(!s.preview||s.source!==p||s.sourceKey!==this.properties.interactionKey){s.preview?.dispose();s.preview=new PlacementPreview(p);s.source=p;s.sourceKey=this.properties.interactionKey;}
+    if(confirmed){s.preview?.dispose();s.preview=null;s.source=null;}
+    else if(p&&(!s.preview||s.source!==p||s.sourceKey!==this.properties.interactionKey)){
+     s.preview?.dispose();s.preview=new PlacementPreview(p);s.source=p;s.sourceKey=this.properties.interactionKey;
+    }
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,v.viewportWidth,v.viewportHeight);
     ctx.save();try{
      ctx.beginPath();ctx.rect(0,0,v.viewportWidth,v.viewportHeight);ctx.clip();
-     const model=getBodyModel(this.properties.view==="back"?"back":"front");
+     const model=getBodyModel(isBodyView(this.properties.view)?this.properties.view:"front");
      try{drawHeightReferenceBands(ctx,v,model,this.properties.referenceBands as HeightReferenceBand[]);}catch{}
-     s.preview.draw(ctx,v,t,model,s.dragging);
+     drawVisualGuides(ctx,v,this.properties.visualGuides as VisualGuide[]);
+     drawLesions(ctx,v,model,this.properties.annotation);
+     if(t)s.preview?.draw(ctx,v,t,model,s.dragging);
     }finally{ctx.restore();}
     // Only settled frames acknowledge a page revision. Moving frames never bridge state.
     if(!s.local)this.reportReady("ready",snapshot);
@@ -119,7 +132,7 @@ Component({
    const work=s.queue.then(async()=>{const p=await position;this.syncInput();if(states.get(this)!==s||s.epoch!==epoch||!s.visible||this.properties.disabled)return;
     const v=this.properties.viewport,t=s.local||this.properties.transform;if(!v||!t)return;
     if(kind==="start"){
-     if(!p||!s.preview)return;const a=projectNormalizedToCanvas(p,v),model=getBodyModel(this.properties.view==="back"?"back":"front");
+     if(!p||!s.preview)return;const a=projectNormalizedToCanvas(p,v),model=getBodyModel(isBodyView(this.properties.view)?this.properties.view:"front");
      if(!s.preview.hitBox(a,v,t,model)&&!s.preview.hit(p,t,model))return;
      s.start=p;s.base=t;s.delta={x:0,y:0};s.dragging=true;this.triggerEvent("placementdrag",{key,phase:"start",delta:s.delta});this.queueDraw();return;
     }

@@ -133,3 +133,19 @@ test('timer fallback still coalesces frames and a hidden page cancels the pendin
  h.o.previewTransform({...h.t,scale:.6},51,'A');def.pageLifetimes.hide.call(h.o);const before=h.ctx.calls.length;
  await new Promise(r=>setTimeout(r,25));assert.equal(h.ctx.calls.length,before);def.lifetimes.detached.call(h.o);
 });
+test('confirmed placement replaces the drag preview with the saved shape on the same canvas',async t=>{
+ const previousWx=global.wx,h=overlayFixture();
+ t.after(()=>{try{def.lifetimes.detached.call(h.o);}finally{global.wx=previousWx;}});
+ await h.frame();
+ const {modelBasis}=load('state/annotation-session.js');
+ const geometry=g.transformPhotoPolygonToBody(h.o.properties.prepared,h.t,model);
+ h.ctx.calls.length=0;
+ Object.assign(h.o.properties,{revision:1,confirmed:true,disabled:true,annotation:{
+  view:'back',basis:modelBasis(model),completed:[{id:'saved',view:'back',geometry}],draft:null,selectedId:'saved',
+ }});
+ Object.values(def.observers)[0].call(h.o);
+ await h.frame();
+ assert.equal(h.ctx.calls.filter(c=>c[0]==='closePath').length,10,'saved geometry includes the five hole rings');
+ assert.equal(h.ctx.calls.filter(c=>c[0]==='strokeRect'||c[0]==='drawImage').length,0,'editing handles and old raster are gone');
+ assert.equal(h.caches[0].width,1,'the source preview has been released');
+});

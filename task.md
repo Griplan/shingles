@@ -2359,3 +2359,9 @@ P10 结论：当前前三项热点是 MobileSAM 同照片重复图像编码、�
 
 - [x] PASSED — `python3 -B tests/run_regression.py` 退出 0，总耗时 43.66 秒。Python 396 项、Node 427 项通过，TypeScript、分包及图谱检查通过。
 - [x] PASSED — 4.695 MiB 合成 PNG 分块上传，`tracemalloc` 峰值中位数由 59.433 MiB 降至 14.625 MiB。超限、空图和坏图纳入回归。见[安全审计追加记录](docs/security_and_stability_audit.md)。
+
+## 正背面图片辅助标注预热与重试（2026-12-05）
+
+- [x] DONE — 在 `feat/miniprogram-prewarm-and-busy-ux` 接入整图预热与同照片 key，正背页首个单框使用整图，多框继续局部提取。当前请求在忙时退避一次，忙或超时保留原框并给出重试。见 [API 合同](docs/api.md)。
+- [x] PASSED — `python3 -B tests/run_regression.py` 退出 0，总耗时 45.71 秒。Python 396 项、Node 439 项通过，新增 12 项前端测试，TypeScript、分包、静态及图谱检查均通过。
+- [ ] NOT_RUN — 微信开发者工具联调与真机验证。

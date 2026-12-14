@@ -1,10 +1,13 @@
-import { annotationSession,modelBasis,sameBasis } from "../../../state/annotation-session";
+import { annotationSession,modelBasis,sameBasis,basisForView,completedAnnotations } from "../../../state/annotation-session";
 import { AnnotationSession,CompletedPolygon } from "../../../types/annotation";
 import { EvaluateLesion,EvaluateRequest,EvaluateResponse,MatchingIdentity } from "../../../types/evaluate";
+import { BODY_VIEWS, ClinicalView, isLateralView } from "../../../types/dermatome";
+import {LATERAL_IDENTITY} from "../../../data/lateral-body.generated";
+import {LATERAL_REGIONS} from "../data/lateral-atlas.generated";
 import { BODY_SPACE } from "../../../types/placement";
 import { ATLAS_MANIFEST as M,ATLAS_REGIONS } from "../data/atlas.generated";
 import { MATCHING_BODY_SHA256 } from "../data/matching-body.generated";
-import { getBodyModel } from "../../../data/body-models";
+import { getBodyModel } from "../../../data/clinical-body-models";
 import { evaluateAnnotations } from "../../../services/api";
 import {checkedResponse} from "../../../utils/matching-guards";
 export {checkedResponse,identityEqual} from "../../../utils/matching-guards";
@@ -34,13 +37,19 @@ export function snapshotKey(s:AnnotationSession|null,identity:MatchingIdentity):
  if(!sameBasis(s.basis,modelBasis(getBodyModel("front"))) || s.basis.templateId!==identity.template_id ||
   s.basis.templateVersion!==identity.template_version || s.basis.geometryId!==identity.geometry_id || s.basis.regionSetId!==identity.region_set_id)
   throw new Error("标注人体版本不一致，请返回编辑检查");
- if(s.views.front.draft || s.views.back.draft)throw new Error("尚有未完成草稿，请返回编辑继续绘制或明确放弃");
- const lesions=[...s.views.front.completed,...s.views.back.completed];
+ if(BODY_VIEWS.some(view=>s.views[view]?.draft))throw new Error("尚有未完成草稿，请返回编辑继续绘制或明确放弃");
+ const lesions=completedAnnotations(s);
+ if(lesions.some(p=>isLateralView(p.view)&&!sameBasis(basisForView(s,p.view),modelBasis(getBodyModel(p.view)))))
+  throw new Error("侧面标注人体版本不一致，请返回编辑检查");
  if(!lesions.length)throw new Error("至少完成一片有效标注才能计算");
  // Geometry identity excludes display revision, phase, focus and selection.
- return JSON.stringify([s.sessionId,s.basis,identity,lesions.map(p=>[p.id,lesionForMatching(p),p.source?.kind==="ai_assisted"?p.source.placementId:null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
+ return JSON.stringify([s.sessionId,s.basis,identity,LATERAL_IDENTITY,lesions.map(p=>[p.id,lesionForMatching(p),p.source?.kind==="ai_assisted"?p.source.placementId:null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
 }
-export type MatchState={status:"idle"|"loading"|"ready"|"stale"|"error";message:string;response:EvaluateResponse|null;snapshot:AnnotationSession|null};
+export type MatchState={status:"idle"|"loading"|"ready"|"stale"|"error";message:string;response:EvaluateResponse|null;lateralResponse?:EvaluateResponse;snapshot:AnnotationSession|null};
+export function responseForView(state:MatchState,view:ClinicalView):EvaluateResponse|null {
+  if(isLateralView(view))return state.lateralResponse || null;
+  return state.response?.identity.atlas_id===LATERAL_IDENTITY.atlas_id ? null : state.response;
+}
 export class MatchingSessionStore {
  private sequence=0;private geometryRevision=0;private key="";
  private state:MatchState={status:"idle",message:"尚未计算",response:null,snapshot:null};
@@ -59,12 +68,21 @@ export class MatchingSessionStore {
   const s=this.read();let key:string;try{key=snapshotKey(s,this.identity());}catch{return;}
   if(!s)return;
   const seq=++this.sequence,snapshot=frozen(JSON.parse(JSON.stringify(s)) as AnnotationSession);
-  const request=frozen({request_id:`match-${Date.now().toString(36)}-${seq}`,annotation_revision:this.geometryRevision,
-   identity:this.identity(),lesions:[...snapshot.views.front.completed,...snapshot.views.back.completed].map(lesionForMatching)});
+  const requestId=`match-${Date.now().toString(36)}-${seq}`;
+  const lesions=completedAnnotations(snapshot).map(lesionForMatching);
+  const requests=[{identity:this.identity(),lesions:lesions.filter(l=>!isLateralView(l.view)),regions:ATLAS_REGIONS,requestId},
+   {identity:LATERAL_IDENTITY,lesions:lesions.filter(l=>isLateralView(l.view)),regions:LATERAL_REGIONS,requestId:requestId+"-lateral"}];
   this.state={status:"loading",message:"正在计算几何对应…",response:null,snapshot};
   const current=()=>{let now:string;try{now=snapshotKey(this.read(),this.identity());}catch{return false;}return seq===this.sequence && now===key;};
-  try{const raw=await this.send(request);if(!current()){this.refresh();return;}const response=checkedResponse(raw,request,ATLAS_REGIONS);
-   this.state={status:"ready",message:"",response,snapshot};
+  try {
+   const [whole,lateral]=await Promise.all(requests.map(async group=>{
+    if(!group.lesions.length)return null;
+    const request=frozen({request_id:group.requestId,annotation_revision:this.geometryRevision,identity:group.identity,lesions:group.lesions});
+    const raw=await this.send(request);
+    return current()?checkedResponse(raw,request,group.regions):null;
+   }));
+   if(!current()){this.refresh();return;}
+   this.state={status:"ready",message:"",response:whole||lateral,...(lateral?{lateralResponse:lateral}:{}),snapshot};
   }catch(e){if(current())this.state={status:"error",message:(e as Error).message||"计算失败，可重试；标注仍保留",response:null,snapshot};}
  }
 }

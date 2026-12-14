@@ -1,6 +1,6 @@
 import { AtlasRegion } from "../types/atlas";
 import { MatchCandidate } from "../types/evaluate";
-import { BodyView, SurfaceView, ViewportTransform } from "../types/dermatome";
+import { ClinicalView, SurfaceView, ViewportTransform } from "../types/dermatome";
 import { normalizedToCanvas } from "./coordinate";
 import { coverageText } from "./matching-text";
 
@@ -11,7 +11,7 @@ export interface PlacedLabel extends CandidateLabel { top:number }
 export interface LabelRail { items:PlacedLabel[]; height:number; overflow:boolean }
 export const LABEL_HEIGHT=44, LABEL_GAP=4, RAIL_HEADER=24, RAIL_FOOTER=20;
 export const sideName=(side:string):string=>side==="left"?"人体左侧":side==="right"?"人体右侧":"未指定侧别";
-export function screenSide(side:string,view:BodyView):"left"|"right"|"unspecified" {
+export function screenSide(side:string,view:ClinicalView):"left"|"right"|"unspecified" {
  if(side!=="left" && side!=="right")return "unspecified";
  return view==="front"?(side==="left"?"right":"left"):side;
 }
@@ -23,8 +23,8 @@ export function candidateRegions<V extends SurfaceView>(candidate:MatchCandidate
   throw new Error("响应实例与本地图谱不一致，已停止全部高亮，请更新数据或重试");
  return found as AtlasRegion<V>[];
 }
-const prepared=new WeakMap<readonly MatchCandidate[],{source:readonly AtlasRegion[];view:BodyView;labels:CandidateLabel[];all:AtlasRegion[];single:Map<string,AtlasRegion[]>}>();
-export function presentation(candidates:readonly MatchCandidate[],regions:readonly AtlasRegion[],view:BodyView,selected:string) {
+const prepared=new WeakMap<readonly MatchCandidate[],{source:readonly AtlasRegion[];view:ClinicalView;labels:CandidateLabel[];all:AtlasRegion[];single:Map<string,AtlasRegion[]>}>();
+export function presentation(candidates:readonly MatchCandidate[],regions:readonly AtlasRegion[],view:ClinicalView,selected:string) {
  const cached=prepared.get(candidates);
  if(cached?.source===regions && cached.view===view)return {labels:cached.labels,regions:selected?cached.single.get(selected)||[]:cached.all};
  const all=new Map<string,AtlasRegion>(),single=new Map<string,AtlasRegion>();

@@ -3,35 +3,49 @@ import {aiTransport} from "../../../../services/ai";
 import {canUseAI} from "../../../../config/ai";
 import {PhotoBox,PhotoPoint,BrushStroke} from "../../../../types/ai";
 import {getBodyRegion} from "../../../../data/body-regions";
-import {BodyView} from "../../../../types/dermatome";
+import {ClinicalView,BODY_VIEWS,bodyViewLabel,isBodyView} from "../../../../types/dermatome";
+import {annotationSession,sessionToken,completedAnnotations} from "../../../../state/annotation-session";
 import {placementSession} from "../../state/placement-session";
+import {canMatchReference} from "../../../../config/development";
 import {controlledServerActive} from "../../../../config/controlled";
 import {preparePhoto,prunePhotoPreparationCache,PreparedPhoto} from "../../utils/prepare-photo";
+const DEFAULT_STRATEGY="full_image";
 const photoPicks=new WeakMap<object,{cancelled:boolean}>();
 const flows=new WeakMap<object,AIPhotoFlow>();
-const contexts=new WeakMap<object,{view:BodyView;initialRegionHint:string|null}>();
+const contexts=new WeakMap<object,{view:ClinicalView;initialRegionHint:string|null;supplement:boolean}>();
 const timers=new WeakMap<object,ReturnType<typeof setInterval>>();
-const privacy="经您同意后，照片会发送至项目后端，仅用于本次自动化图像分割以提取目标轮廓，不用于模型训练。确认轮廓并建立可独立放置的草稿后立即请求删除照片会话，取消或返回也会请求删除。当前在线测试服务按空闲期限定期回收（部署更新后为连续闲置 5 分钟），处理中不会按闲置清理。仅可使用公开授权或合成测试图片，请勿上传真实患者照片。";
+const privacy="经您同意后，照片会发送至项目后端，仅用于本次轮廓提取处理，不用于其他用途。确认轮廓并建立可独立放置的草稿后立即请求删除照片会话，取消或返回也会请求删除。当前在线测试服务按空闲期限定期回收（部署更新后为连续闲置 5 分钟），处理中不会按闲置清理。仅可使用公开授权或合成测试图片，请勿上传真实患者照片。";
 const photoPrivacy=()=>controlledServerActive()?"当前使用本机受控开发服务，仅可使用公开或合成测试图片。"+privacy:privacy;
 Page({
  data:{preparing:false,preparationError:"",noUsableContourMessage:NO_USABLE_CONTOUR_MESSAGE,available:false,context:"",supplementHint:"",photo:"",photoWidth:0,photoHeight:0,mask:"",mode:"box",phase:"empty",error:"",cleanupWarning:"",
   points:[] as PhotoPoint[],box:null as PhotoBox|null,additionalBoxes:[] as PhotoBox[],warnings:[] as string[],
-  editingMask:false,brushRadius:.02,brushSize:20,canUndoBrush:false,pendingBrush:false,addingRegion:false,strategy:"context_crop",
+  editingMask:false,brushRadius:.02,brushSize:20,canUndoBrush:false,pendingBrush:false,addingRegion:false,strategy:DEFAULT_STRATEGY as "full_image"|"context_crop",segmentRetry:false,
   canConfirm:false,renderReady:false,canUndo:false,layoutRevision:0,hasPrompt:false,
-  selecting:true,adjusting:false,working:false,previewing:false,hasResult:false,canCycle:false,failed:false,openingPlacement:false,hasPendingPlacement:false},
+  selecting:true,adjusting:false,working:false,previewing:false,hasResult:false,canCycle:false,failed:false,openingPlacement:false,hasPendingPlacement:false,
+  savedViewCount:0,savedViewSummary:""},
  onLoad(query:Record<string,string>){
   prunePhotoPreparationCache();
-  const view:BodyView=query.view==="back"?"back":"front";
-  const region=getBodyRegion(view,query.region);
+  const view:ClinicalView=isBodyView(query.view)?query.view:"front";
+  const region=view==="front"||view==="back"?getBodyRegion(view,query.region):undefined;
   const supplement=query.supplement==="1";
-  const viewLabel=view==="front"?"正面":"背面";
-  this.setData({available:canUseAI(),context:`${viewLabel}${supplement?" · 补充标注":""}`,supplementHint:supplement?`正在补充${viewLabel}标注`:''});
-  contexts.set(this,{view,initialRegionHint:region?.id||null});
-  flows.set(this,new AIPhotoFlow(aiTransport,()=>this.syncFlow()));
-
+  const viewLabel=bodyViewLabel(view);
+  this.setData({available:canUseAI(),context:`${viewLabel}${supplement?" · 补充标注":""}`,supplementHint:supplement?`请选择${viewLabel}角度的照片`:''});
+  contexts.set(this,{view,initialRegionHint:region?.id||null,supplement});
+  flows.set(this,new AIPhotoFlow(aiTransport,()=>this.syncFlow(),DEFAULT_STRATEGY,
+   title=>wx.showToast({title,icon:"none"})));
+  this.refreshSavedViews();
  },
+ refreshSavedViews(){
+  const s=annotationSession.snapshot();
+  const savedViews=s?BODY_VIEWS.filter(v=>s.views[v].completed.length>0):[];
+  this.setData({
+   savedViewCount:savedViews.length,
+   savedViewSummary:savedViews.length?`已放置：${savedViews.map(bodyViewLabel).join(" · ")}`:"",
+  });
+ },
+ onHide(){flows.get(this)?.suspendSegmentation();},
  onUnload(){this.cancelPhotoPick();const f=flows.get(this);if(f?.session)placementSession.invalidateSource(f.session.session_id);flows.delete(this);contexts.delete(this);const timer=timers.get(this);if(timer)clearInterval(timer);timers.delete(this);if(f)void f.cancel();},
- onShow(){this.setData({available:canUseAI()&&contexts.has(this),layoutRevision:this.data.layoutRevision+1,renderReady:false,openingPlacement:false,hasPendingPlacement:placementSession.hasPendingSource(flows.get(this)?.confirmed||null)});},onResize(){this.setData({layoutRevision:this.data.layoutRevision+1,renderReady:false});},
+ onShow(){this.refreshSavedViews();this.setData({available:canUseAI()&&contexts.has(this),layoutRevision:this.data.layoutRevision+1,renderReady:false,openingPlacement:false,hasPendingPlacement:placementSession.hasPendingSource(flows.get(this)?.confirmed||null)});},onResize(){this.setData({layoutRevision:this.data.layoutRevision+1,renderReady:false});},
  syncFlow(){
   const f=flows.get(this);if(!f)return;
   const changed=this.data.photo!==(f.session?.localPhoto||"")||this.data.mask!==f.maskPath;
@@ -39,13 +53,13 @@ Page({
   const selected=f.result?.candidates.find(c=>c.candidate_id===f.selected);
   const hasResult=!!f.maskPath&&selected?.status==="ok";
   this.setData({photo:f.session?.localPhoto||"",photoWidth:f.session?.image.width||0,photoHeight:f.session?.image.height||0,
-   mask:f.maskPath,points:f.prompts.points,box:f.prompts.box,additionalBoxes:f.prompts.additional_boxes||[],phase:f.phase,error:f.error,cleanupWarning:f.cleanupWarning,
+   mask:f.maskPath,segmentRetry:f.segmentRetry,points:f.prompts.points,box:f.prompts.box,additionalBoxes:f.prompts.additional_boxes||[],phase:f.phase,error:f.error,cleanupWarning:f.cleanupWarning,
    canUndoBrush:!!f.corrections.get(f.selected)?.length,pendingBrush:!!f.pendingCorrection,strategy:f.strategy,
    warnings:selected?.warnings.map(w=>AI_WARNINGS[w]).filter(Boolean)||[],
    canConfirm:f.canConfirm(),canUndo:f.history.length>0,hasPrompt:!!f.prompts.box||f.prompts.points.some(p=>p.label===1),
    hasPendingPlacement:placementSession.hasPendingSource(f.confirmed),
    working:f.phase==="segmenting"||f.phase==="correcting"||f.previewing,previewing:f.previewing,hasResult,canCycle:usable.length>1&&!f.pendingCorrection,
-   selecting:(f.result||f.error)&&!this.data.adjusting?false:this.data.selecting,
+   selecting:(f.result||(f.error&&!f.segmentRetry))&&!this.data.adjusting?false:this.data.selecting,
    failed:!!f.session&&f.phase==="ready"&&!f.previewing&&!hasResult&&!!f.error&&!this.data.adjusting,
    renderReady:changed?false:this.data.renderReady});
  },
@@ -60,6 +74,7 @@ Page({
    if(!r.confirm||!active()){done();return;}
    wx.chooseMedia({count:1,mediaType:["image"],sourceType:[source],sizeType:["original"],success:async chosen=>{
     const file=chosen.tempFiles[0];if(!active()||!file){done();return;}
+    flows.get(this)?.suspendSegmentation();
     this.setData({preparing:true,preparationError:""});
     let prepared:PreparedPhoto|undefined;
     try{
@@ -92,6 +107,7 @@ Page({
   else if(e.detail.box&&this.data.selecting&&!this.data.adjusting)void f.selectBox(e.detail.box);
   else if(e.detail.point&&this.data.adjusting)f.edit(null,e.detail.point);
  },
+ retrySegment(){const f=flows.get(this);if(f?.segmentRetry&&!this.data.preparing)void f.segment();},
  boxInvalid(){wx.showToast({title:"圈选范围太小，请稍微扩大",icon:"none"});},
   reselect(){if(this.data.phase==="confirming")return;if(this.data.hasPendingPlacement||flows.get(this)?.sourceReleased){this.changePhoto();return;}this.invalidatePendingPlacement(true);this.setData({mode:"box",selecting:true,adjusting:false,editingMask:false,addingRegion:false});flows.get(this)?.reset();},
  openAdjustment(){if(!this.data.hasResult||this.data.working||this.data.phase!=="ready")return;this.setData({adjusting:true,selecting:false,editingMask:false,mode:"foreground"});},
@@ -150,9 +166,37 @@ Page({
    if(flows.get(this)===flow)this.setData({openingPlacement:false,error:"放置页面未能打开，放置草稿仍保留，请重试"});
   };
   try{
-   wx.navigateTo({url:`/packages/clinical/pages/placement/placement?draftId=${encodeURIComponent(result.draft.id)}`,
-    success:()=>{wx.hideLoading?.();},fail:failed});
+   const ctx=contexts.get(this);
+   const pages=typeof getCurrentPages==="function"?getCurrentPages():[];
+   const useRedirect=!!ctx?.supplement||pages.length>=6;
+   const url=`/packages/clinical/pages/placement/placement?draftId=${encodeURIComponent(result.draft.id)}`;
+   if(useRedirect){
+    wx.redirectTo({url,success:()=>{wx.hideLoading?.();},fail:failed});
+   }else{
+    wx.navigateTo({url,success:()=>{wx.hideLoading?.();},fail:failed});
+   }
   }catch{failed();}
+ },
+ calculateSavedViews(){
+  const s=annotationSession.snapshot();
+  if(!s||!completedAnnotations(s).length){wx.showToast({title:"暂无已放置的视图",icon:"none"});return;}
+  if(!canMatchReference()){wx.showToast({title:"当前环境未开启参考图谱计算",icon:"none"});return;}
+  this.cancelPhotoPick();this.invalidatePendingPlacement(true);
+  const f=flows.get(this);if(f)void f.cancel();
+  let session=s;
+  if(session.phase!=="review"){
+   const reviewed=annotationSession.dispatch(sessionToken(session),{type:"review",discardDraft:true});
+   if(!reviewed.ok){this.setData({error:reviewed.message});return;}
+   session=reviewed.session;
+  }
+  const url=`/packages/clinical/pages/annotate/annotate?sessionId=${encodeURIComponent(session.sessionId)}&result=1`;
+  const pages=typeof getCurrentPages==="function"?getCurrentPages():[];
+  const norm=(route?:string)=>(route||"").replace(/^\//,"");
+  if(norm(pages[pages.length-2]?.route)==="packages/clinical/pages/annotate/annotate"){
+   wx.navigateBack({delta:1,fail:()=>wx.redirectTo({url})});
+  }else{
+   wx.redirectTo({url});
+  }
  },
  renderState(e:WechatMiniprogram.CustomEvent<{source:string;mask:string;ready:boolean;layoutRevision?:number}>){
   const detail=e.detail;

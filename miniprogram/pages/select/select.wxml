@@ -32,8 +32,18 @@
             catchtap="switchView"
             aria-pressed="{{view === 'back'}}"
           >背面</view>
+            <view class="ui-segmented-item view-tab {{isLateral ? 'is-active' : ''}}"
+              aria-role="button" aria-pressed="{{isLateral}}" data-view="lateral" catchtap="switchView">侧面</view>
         </view>
       </view>
+          <view wx:if="{{isLateral}}" class="ui-side-controls">
+            <view class="ui-segmented">
+              <view class="ui-segmented-item {{view === 'left_lateral_torso' ? 'is-active' : ''}}"
+                aria-role="button" aria-pressed="{{view === 'left_lateral_torso'}}" data-view="left_lateral_torso" catchtap="switchView">左侧</view>
+              <view class="ui-segmented-item {{view === 'right_lateral_torso' ? 'is-active' : ''}}"
+                aria-role="button" aria-pressed="{{view === 'right_lateral_torso'}}" data-view="right_lateral_torso" catchtap="switchView">右侧</view>
+            </view>
+          </view>
 
       <!-- 3. 中间纯净画布区（无遮挡） -->
       <view class="canvas-viewport">
@@ -42,6 +52,7 @@
             view="{{view}}"
             selected-region="{{selectedRegion}}"
             zoom-region="{{zoomRegion}}"
+            visual-guides="{{visualGuides}}"
             debug-enabled="{{debugEnabled}}"
             interaction-blocked="{{sheetOpen || infoOpen}}"
             layout-revision="{{layoutRevision}}"
@@ -55,7 +66,7 @@
       <!-- 4. 底部微信息条（影像方位 + 极简提示） -->
       <view class="stage-bottom-bar" aria-hidden="true">
         <text class="stage-bottom-tag">{{screenLeft}}</text>
-        <text class="stage-bottom-hint">轻触人体预选部位</text>
+        <text class="stage-bottom-hint">{{isLateral ? '参考线：胸部前缘 · 脐水平 · 髂嵴' : '轻触人体预选部位'}}</text>
         <text class="stage-bottom-tag">{{screenRight}}</text>
       </view>
     </view>
@@ -73,7 +84,7 @@
         <view wx:if="{{(selectedRegion && mode === 'overview') || debugEnabled || selectionMessage || mode === 'focused'}}" class="status-strip">
           <view wx:if="{{selectedRegion && mode === 'overview'}}" class="selection-chip">
             <text class="selection-dot"></text>
-            <text class="selection-name">{{view === 'front' ? '正面' : '背面'}} · {{selectedName}}</text>
+            <text class="selection-name">{{viewLabel}} · {{selectedName}}</text>
           </view>
           <view wx:if="{{debugEnabled || selectionMessage || mode === 'focused'}}" class="interaction-hint" aria-live="polite">
             {{debugEnabled ? '坐标调试中，人体点击暂停。' : selectionMessage || (mode === 'focused' ? '局部查看中，返回全身后可继续标注。' : '')}}
@@ -160,7 +171,7 @@
 
   <region-picker
     open="{{sheetOpen}}"
-    view-label="{{view === 'front' ? '正面' : '背面'}}"
+    view-label="{{viewLabel}}"
     regions="{{sheetRegions}}"
     selected="{{selectedRegion}}"
     candidates-only="{{candidateIds.length > 1}}"
